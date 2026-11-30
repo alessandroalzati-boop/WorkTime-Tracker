@@ -1,4 +1,3 @@
-
 import 'dart:typed_data';
 
 import 'package:sqflite/sqflite.dart';
@@ -430,6 +429,54 @@ class DatabaseService {
       where: 'id = ?',
       whereArgs: [id],
     );
+  }
+
+  // Aggiorna entrata e uscita di una giornata completata,
+  // ricalcola le ore lavorate e le restituisce.
+  Future<int> updateWorkDayTimes({
+    required int id,
+    required String startTime,
+    required String endTime,
+  }) async {
+    final db = await database;
+
+    // Recupera la pausa già salvata per questa giornata.
+    final rows = await db.query(
+      'work_days',
+      columns: ['breakMinutes'],
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+
+    if (rows.isEmpty) {
+      throw StateError('Giornata non trovata');
+    }
+
+    final breakMinutes = rows.first['breakMinutes'] as int;
+
+    final rawMinutes = _toMinutes(endTime) - _toMinutes(startTime);
+
+    // L'uscita deve essere dopo l'entrata.
+    if (rawMinutes <= 0) {
+      throw ArgumentError("L'uscita deve essere dopo l'entrata");
+    }
+
+    // Stessa logica della Home: sottrae la pausa solo se serve.
+    final workedMinutes =
+        rawMinutes <= breakMinutes ? rawMinutes : rawMinutes - breakMinutes;
+
+    await db.update(
+      'work_days',
+      {
+        'startTime': startTime,
+        'endTime': endTime,
+        'workedMinutes': workedMinutes,
+      },
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+
+    return workedMinutes;
   }
 
   // Chiude la connessione al database.

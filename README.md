@@ -1,6 +1,6 @@
 # worktime
 
-!Notice: this project was transferred from another one, so it doesn’t include all the commits
+!Notice: this project was transferred from another one, so it doesn’t include all the commits if you want to see the remaining commits, this is the repository: 
 
 A new Flutter project.
 

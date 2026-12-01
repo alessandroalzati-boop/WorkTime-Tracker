@@ -21,5 +21,5 @@ For help getting started with Flutter development, view the
 samples, guidance on mobile development, and a full API reference.
 =======
 # WorkTime_app
-Apllicazione per controllo ore di lavoro e straordinari lavorativi
+Applicazione mobile che permette di registrare le giornate lavorative, consultare lo storico delle attività e visualizzare riepiloghi mensili, offrendo un'interfaccia semplice e intuitiva. Include inoltre la gestione del profilo e la personalizzazione dell'applicazione.
 

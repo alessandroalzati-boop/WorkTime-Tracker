@@ -3,6 +3,7 @@
 !Notice: this project was transferred from another one, so it doesn’t include all the commits,
 if you want to see the remaining commits, this is the repository:
 https://github.com/alessandroalzati-boop/WorkTime_app.git
+app language Italian
 
 A new Flutter project.
 
@@ -21,5 +22,6 @@ For help getting started with Flutter development, view the
 samples, guidance on mobile development, and a full API reference.
 =======
 # WorkTime_app
-Applicazione mobile che permette di registrare le giornate lavorative, consultare lo storico delle attività e visualizzare riepiloghi mensili, offrendo un'interfaccia semplice e intuitiva. Include inoltre la gestione del profilo e la personalizzazione dell'applicazione.
+A mobile app that lets you log your workdays, check your activity history, and see monthly summaries, all with a simple and intuitive interface. It also includes profile management and app customization.
+
 

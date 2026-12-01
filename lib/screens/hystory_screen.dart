@@ -1,4 +1,3 @@
-
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -246,15 +245,21 @@ class _HistoryScreenState extends State<HistoryScreen> {
                   padding: const EdgeInsets.only(bottom: 12),
                   child: _HistoryItem(
                     day: day,
-                    onTap: () {
+                    onTap: () async {
                       if (day.isInProgress) return;
 
-                      Navigator.push(
+                      // Apre il dettaglio e ASPETTA che l'utente torni indietro
+                      await Navigator.push(
                         context,
                         MaterialPageRoute(
                           builder: (_) => WorkDetailsScreen(day: day),
                         ),
                       );
+
+                      // Appena tornato indietro, ricarica i dati dal database
+                      if (mounted) {
+                        await _loadDays();
+                      }
                     },
                     onDelete: () => _deleteDay(day),
                   ),

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../models/work_day.dart';
+import '../services/background_service.dart';
 import '../services/database_services.dart';
 import '../services/notification_service.dart';
 import '../widgets/app_widgets.dart';
@@ -34,9 +35,7 @@ class _HomeScreenState extends State<HomeScreen>
   @override
   void initState() {
     super.initState();
-
     WidgetsBinding.instance.addObserver(this);
-
     _restoreActiveShift();
   }
 
@@ -44,24 +43,17 @@ class _HomeScreenState extends State<HomeScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
-
     super.dispose();
   }
 
-  // Recupera il turno attivo oppure le impostazioni.
   Future<void> _restoreActiveShift() async {
     try {
-      final activeShift =
-          await DatabaseService.instance.getActiveShift();
-
+      final activeShift = await DatabaseService.instance.getActiveShift();
       if (!mounted) return;
 
       if (activeShift != null) {
-        final start =
-            DateTime.parse(activeShift['startDateTime'] as String);
-
-        final breakMinutes =
-            activeShift['breakMinutes'] as int;
+        final start = DateTime.parse(activeShift['startDateTime'] as String);
+        final breakMinutes = activeShift['breakMinutes'] as int;
 
         setState(() {
           _startTime = start;
@@ -71,21 +63,14 @@ class _HomeScreenState extends State<HomeScreen>
         });
 
         _startTimer();
-
-        // Ripristina le notifiche del turno attivo.
         try {
-          await NotificationService.programmaControlliTurno(
-            inizioTurno: start,
-          );
+          await NotificationService.programmaControlliTurno(inizioTurno: start);
         } catch (error) {
           debugPrint('Errore ripristino notifiche: $error');
         }
       } else {
-        final settings =
-            await DatabaseService.instance.getWorkSettings();
-
+        final settings = await DatabaseService.instance.getWorkSettings();
         if (!mounted) return;
-
         setState(() {
           _breakMinutes = settings['breakMinutes'] as int;
         });
@@ -93,45 +78,28 @@ class _HomeScreenState extends State<HomeScreen>
     } catch (error) {
       debugPrint('Errore recupero turno: $error');
     } finally {
-      if (mounted) {
-        setState(() {
-          _isLoading = false;
-        });
-      }
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
-  // Avvia il timer.
   void _startTimer() {
     _timer?.cancel();
-
-    _timer = Timer.periodic(
-      const Duration(seconds: 1),
-      (_) => _updateTimer(),
-    );
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) => _updateTimer());
   }
 
-  // Aggiorna il tempo usando l'orario reale.
   void _updateTimer() {
-    if (_startTime == null || _endTime != null || !mounted) {
-      return;
-    }
-
+    if (_startTime == null || _endTime != null || !mounted) return;
     setState(() {
       _elapsed = DateTime.now().difference(_startTime!);
     });
   }
 
-  // Avvia e registra il turno.
   Future<void> _startWork() async {
     if (_isWorking || _isSaving || _isLoading) return;
 
     try {
-      final settings =
-          await DatabaseService.instance.getWorkSettings();
-
+      final settings = await DatabaseService.instance.getWorkSettings();
       final breakMinutes = settings['breakMinutes'] as int;
-
       final start = DateTime.now();
 
       await DatabaseService.instance.saveActiveShift(
@@ -150,53 +118,37 @@ class _HomeScreenState extends State<HomeScreen>
 
       _startTimer();
 
-      // Programma l'avviso "timer ancora attivo".
       try {
-        await NotificationService.programmaControlliTurno(
-          inizioTurno: start,
-        );
+        await NotificationService.programmaControlliTurno(inizioTurno: start);
       } catch (error) {
         debugPrint('Errore programmazione notifiche: $error');
       }
     } catch (error) {
       if (!mounted) return;
-
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Errore avvio turno: $error'),
-        ),
+        SnackBar(content: Text('Errore avvio turno: $error')),
       );
     }
   }
 
-  // Formatta un orario HH:mm.
   String _formatTime(DateTime time) {
     return '${time.hour.toString().padLeft(2, '0')}:'
         '${time.minute.toString().padLeft(2, '0')}';
   }
 
-  // Calcola i minuti effettivamente lavorati.
   int _calculateWorkedMinutes(Duration elapsed) {
     final rawMinutes = elapsed.inMinutes;
-
-    if (rawMinutes <= _breakMinutes) {
-      return rawMinutes;
-    }
-
+    if (rawMinutes <= _breakMinutes) return rawMinutes;
     return rawMinutes - _breakMinutes;
   }
 
-  // Termina il turno e lo salva definitivamente.
   Future<void> _stopWork() async {
-    if (!_isWorking || _startTime == null || _isSaving) {
-      return;
-    }
+    if (!_isWorking || _startTime == null || _isSaving) return;
 
     final start = _startTime!;
     final end = DateTime.now();
 
     _timer?.cancel();
-
     final elapsed = end.difference(start);
 
     setState(() {
@@ -207,7 +159,6 @@ class _HomeScreenState extends State<HomeScreen>
 
     try {
       final workedMinutes = _calculateWorkedMinutes(elapsed);
-
       final workDay = WorkDay(
         date: DateTime(start.year, start.month, start.day),
         startTime: _formatTime(start),
@@ -218,7 +169,6 @@ class _HomeScreenState extends State<HomeScreen>
 
       await DatabaseService.instance.completeActiveShift(workDay);
 
-      // Annulla le notifiche dopo il salvataggio.
       try {
         await NotificationService.annullaControlliTurno();
       } catch (error) {
@@ -226,7 +176,6 @@ class _HomeScreenState extends State<HomeScreen>
       }
 
       if (!mounted) return;
-
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Giornata lavorativa salvata!'),
@@ -235,14 +184,8 @@ class _HomeScreenState extends State<HomeScreen>
       );
     } catch (error) {
       if (!mounted) return;
-
-      // Se il salvataggio fallisce, il turno rimane attivo.
-      setState(() {
-        _endTime = null;
-      });
-
+      setState(() => _endTime = null);
       _startTimer();
-
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Errore durante il salvataggio: $error'),
@@ -250,11 +193,7 @@ class _HomeScreenState extends State<HomeScreen>
         ),
       );
     } finally {
-      if (mounted) {
-        setState(() {
-          _isSaving = false;
-        });
-      }
+      if (mounted) setState(() => _isSaving = false);
     }
   }
 
@@ -265,7 +204,6 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
-  // Timer completo: ore, minuti e secondi.
   String get _formattedTime {
     final hours = _elapsed.inHours;
     final minutes = _elapsed.inMinutes.remainder(60);
@@ -276,44 +214,34 @@ class _HomeScreenState extends State<HomeScreen>
         '${seconds.toString().padLeft(2, '0')}';
   }
 
-  String get _startFormatted {
-    if (_startTime == null) return '--:--';
+  String get _startFormatted => _startTime == null ? '--:--' : _formatTime(_startTime!);
+  String get _endFormatted => _endTime == null ? '--:--' : _formatTime(_endTime!);
 
-    return _formatTime(_startTime!);
-  }
-
-  String get _endFormatted {
-    if (_endTime == null) return '--:--';
-
-    return _formatTime(_endTime!);
-  }
-
-  // Durante il turno mostra il tempo trascorso.
-  // Dopo lo stop mostra il tempo lavorato.
   Duration get _workedTime {
-    if (_isWorking) {
-      return _elapsed;
-    }
-
-    return Duration(
-      minutes: _calculateWorkedMinutes(_elapsed),
-    );
+    if (_isWorking) return _elapsed;
+    return Duration(minutes: _calculateWorkedMinutes(_elapsed));
   }
 
   String get _formattedWorkedTime {
     final hours = _workedTime.inHours;
     final minutes = _workedTime.inMinutes.remainder(60);
-
     return '${hours}h ${minutes.toString().padLeft(2, '0')}m';
   }
 
   @override
   Widget build(BuildContext context) {
     if (_isLoading) {
-      return const Center(
-        child: CircularProgressIndicator(color: appGreen),
-      );
+      return const Center(child: CircularProgressIndicator(color: appGreen));
     }
+
+    // Colore dinamico estratto dallo sfondo
+    final dynamicColor = BackgroundService.instance.dominantColor;
+    final isRunning = _isWorking;
+    
+    // Se stai lavorando, il pulsante è rosso. Altrimenti usa il colore dinamico.
+    final actionColor = isRunning ? Colors.red : dynamicColor;
+    final actionText = isRunning ? 'Termina turno' : 'Inizia turno';
+    final actionIcon = isRunning ? Icons.stop : Icons.play_arrow;
 
     return SafeArea(
       child: SingleChildScrollView(
@@ -346,11 +274,12 @@ class _HomeScreenState extends State<HomeScreen>
 
             const SizedBox(height: 25),
 
+            // CARD PRINCIPALE DEL TIMER (col colore dinamico)
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(25),
               decoration: BoxDecoration(
-                color: appGreen,
+                color: dynamicColor, // Usa il colore dinamico!
                 borderRadius: BorderRadius.circular(24),
               ),
               child: Column(
@@ -391,6 +320,7 @@ class _HomeScreenState extends State<HomeScreen>
 
                   const SizedBox(height: 25),
 
+                  // PULSANTE (dimensione originale, con colore dinamico)
                   SizedBox(
                     width: double.infinity,
                     child: ElevatedButton.icon(
@@ -399,19 +329,15 @@ class _HomeScreenState extends State<HomeScreen>
                           : _isWorking
                               ? _stopWork
                               : _startWork,
-                      icon: Icon(
-                        _isWorking ? Icons.stop : Icons.play_arrow,
-                      ),
+                      icon: Icon(actionIcon),
                       label: Text(
                         _isSaving
                             ? 'Salvataggio...'
-                            : _isWorking
-                                ? 'Termina turno'
-                                : 'Inizia turno',
+                            : actionText,
                       ),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Colors.white,
-                        foregroundColor: appGreen,
+                        foregroundColor: actionColor, // Il testo prende il colore dinamico
                         padding: const EdgeInsets.symmetric(
                           vertical: 16,
                         ),
@@ -487,9 +413,9 @@ class _HomeScreenState extends State<HomeScreen>
                 ),
                 child: Row(
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.work_outline,
-                      color: appGreen,
+                      color: dynamicColor, // Icona dinamica
                     ),
 
                     const SizedBox(width: 12),
@@ -506,8 +432,8 @@ class _HomeScreenState extends State<HomeScreen>
 
                     Text(
                       _isWorking ? 'In corso' : _formattedWorkedTime,
-                      style: const TextStyle(
-                        color: appGreen,
+                      style: TextStyle(
+                        color: dynamicColor, // Testo dinamico
                         fontWeight: FontWeight.bold,
                       ),
                     ),

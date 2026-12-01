@@ -11,6 +11,7 @@ dependencies:
   flutter:
     sdk: flutter
 
+  palette_generator: ^0.3.3+6
   material_ui: ^1.1.0
   cupertino_icons: ^1.0.8
 
@@ -32,7 +33,6 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
-
   flutter_lints: ^6.0.0
 
 flutter:

@@ -16,37 +16,37 @@ WorkTime is designed with a clean and user-friendly interface, making it easier 
 
 ## Features
 
-### ⏱️ Work Time Tracking
+###  Work Time Tracking
 - Start and stop work sessions using an integrated timer.
 - Track daily working hours.
 - Automatically calculate the duration of work sessions.
 - Restore an active work session when reopening the application.
 - Manage working schedules and breaks.
 
-### 📅 Work History
+###  Work History
 - View previously recorded work sessions.
 - Browse daily work activity.
 - Access detailed information about individual working days.
 - Keep track of completed work sessions.
 
-### 📊 Monthly Summary
+###  Monthly Summary
 - View monthly working statistics.
 - Monitor total hours worked.
 - Review work activity over time.
 - Get a clearer overview of monthly productivity.
 
-### ⚙️ Settings and Customization
+###  Settings and Customization
 - Configure default working hours.
 - Customize scheduled entry and exit times.
 - Set the default break duration.
 - Personalize the application background.
 
-### 👤 Profile Management
+###  Profile Management
 - Manage personal profile information.
 - Customize the profile picture.
 - Enjoy a more personalized application experience.
 
-### 💾 Local Data Storage
+###  Local Data Storage
 - Store application data locally using SQLite.
 - Keep work records and settings directly on the device.
 - No Firebase or external database is required.

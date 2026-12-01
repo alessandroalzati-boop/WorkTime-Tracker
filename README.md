@@ -1,6 +1,8 @@
 # worktime
 
-!Notice: this project was transferred from another one, so it doesn’t include all the commits if you want to see the remaining commits, this is the repository: 
+!Notice: this project was transferred from another one, so it doesn’t include all the commits,
+if you want to see the remaining commits, this is the repository:
+https://github.com/alessandroalzati-boop/WorkTime_app.git
 
 A new Flutter project.
 

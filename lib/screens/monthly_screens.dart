@@ -71,6 +71,17 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
     }
   }
 
+  void _showMessage(String message, {bool error = false}) {
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: error ? Colors.red : appGreen,
+      ),
+    );
+  }
+
   void _changeMonth(int difference) {
     setState(() {
       _selectedMonth = DateTime(
@@ -82,33 +93,20 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
     });
   }
 
-  // Giorni del mese aggregati per data.
   List<WorkDay> get _monthDays {
     final Map<String, WorkDay> aggregated = {};
 
     for (final day in _allDays) {
-      if (day.date.year == _selectedMonth.year &&
-          day.date.month == _selectedMonth.month) {
-        final key =
-            '${day.date.year}-${day.date.month}-${day.date.day}';
+      if (day.date.year != _selectedMonth.year ||
+          day.date.month != _selectedMonth.month) {
+        continue;
+      }
 
-        if (aggregated.containsKey(key)) {
-          final existing = aggregated[key]!;
+      final key = '${day.date.year}-${day.date.month}-${day.date.day}';
+      final existing = aggregated[key];
 
-          aggregated[key] = WorkDay(
-            date: existing.date,
-            startTime: existing.startTime,
-            endTime: existing.endTime,
-            breakMinutes: existing.breakMinutes + day.breakMinutes,
-            workedMinutes:
-                existing.workedMinutes + day.workedMinutes,
-            ordinaryWorkMinutes: existing.ordinaryWorkMinutes,
-            isInProgress:
-                existing.isInProgress || day.isInProgress,
-          );
-        } else {
-          aggregated[key] = day;
-        }
+      if (existing == null || day.isHoliday) {
+        aggregated[key] = day;
       }
     }
 
@@ -116,25 +114,25 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
       ..sort((a, b) => a.date.compareTo(b.date));
   }
 
-  // Totale delle ore lavorate nel mese.
-  int get _totalMinutes =>
-      _monthDays.fold(0, (total, day) => total + day.workedMinutes);
+  int get _totalMinutes => _monthDays
+      .where((day) => !day.isHoliday)
+      .fold(0, (total, day) => total + day.workedMinutes);
 
-  // Totale degli straordinari nel mese.
-  int get _totalOvertimeMinutes =>
-      _monthDays.fold(
-        0,
-        (total, day) => total + day.overtimeMinutes,
-      );
+  int get _totalOvertimeMinutes => _monthDays
+      .where((day) => !day.isHoliday)
+      .fold(0, (total, day) => total + day.overtimeMinutes);
 
-  int get _totalDays => _monthDays.length;
+  int get _totalDays =>
+      _monthDays.where((day) => !day.isHoliday).length;
+
+  int get _holidayDays =>
+      _monthDays.where((day) => day.isHoliday).length;
 
   int get _averageMinutes {
     if (_totalDays == 0) return 0;
     return (_totalMinutes / _totalDays).round();
   }
 
-  // Settimane reali del calendario (lunedì-domenica).
   DateTime _mondayOfWeek(DateTime date) {
     return DateTime(
       date.year,
@@ -159,8 +157,7 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
     DateTime currentMonday = _mondayOfWeek(firstDay);
     final List<DateTime> mondays = [];
 
-    while (currentMonday.isBefore(lastDay) ||
-        currentMonday.isAtSameMomentAs(lastDay)) {
+    while (!currentMonday.isAfter(lastDay)) {
       mondays.add(currentMonday);
       currentMonday = currentMonday.add(const Duration(days: 7));
     }
@@ -168,7 +165,6 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
     return mondays;
   }
 
-  // Restituisce i giorni della settimana.
   List<_DayWithShift> _daysForWeek(DateTime monday) {
     final firstDayOfMonth = DateTime(
       _selectedMonth.year,
@@ -206,9 +202,7 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
         ),
       );
 
-      result.add(
-        _DayWithShift(date: day, shift: existing),
-      );
+      result.add(_DayWithShift(date: day, shift: existing));
     }
 
     return result;
@@ -229,6 +223,12 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
     return '${weekDays[date.weekday - 1]} ${date.day}';
   }
 
+  String _dateToString(DateTime date) {
+    return '${date.day.toString().padLeft(2, '0')}/'
+        '${date.month.toString().padLeft(2, '0')}/'
+        '${date.year}';
+  }
+
   String get _formattedMonth {
     return '${_monthNames[_selectedMonth.month - 1]} '
         '${_selectedMonth.year}';
@@ -244,6 +244,510 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
         _expandedWeeks.add(key);
       }
     });
+  }
+
+  TimeOfDay _parseTime(String value, {TimeOfDay? fallback}) {
+    final parts = value.split(':');
+
+    if (parts.length != 2) {
+      return fallback ?? const TimeOfDay(hour: 9, minute: 0);
+    }
+
+    final hour = int.tryParse(parts[0]);
+    final minute = int.tryParse(parts[1]);
+
+    if (hour == null || minute == null ||
+        hour < 0 || hour > 23 ||
+        minute < 0 || minute > 59) {
+      return fallback ?? const TimeOfDay(hour: 9, minute: 0);
+    }
+
+    return TimeOfDay(hour: hour, minute: minute);
+  }
+
+  String _timeToString(TimeOfDay time) {
+    return '${time.hour.toString().padLeft(2, '0')}:'
+        '${time.minute.toString().padLeft(2, '0')}';
+  }
+
+  Future<void> _manageDay(_DayWithShift item) async {
+    final day = item.shift;
+
+    if (day.isInProgress) {
+      _showMessage(
+        'Non puoi modificare una giornata mentre il timer è attivo.',
+      );
+      return;
+    }
+
+    final hasRecord = day.id != null;
+
+    String? action;
+
+    if (!hasRecord) {
+      action = await showDialog<String>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(_dateToString(item.date)),
+          content: const Text(
+            'Cosa vuoi registrare per questa giornata?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Annulla'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, 'holiday'),
+              child: const Text('Ferie'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, 'work'),
+              child: const Text('Lavoro'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, 'range'),
+              child: const Text('Ferie per intervallo'),
+            ),
+          ],
+        ),
+      );
+    } else if (day.isHoliday) {
+      action = await showDialog<String>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(_dateToString(item.date)),
+          content: const Text(
+            'Questa giornata è registrata come ferie.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Annulla'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, 'range'),
+              child: const Text('Ferie per intervallo'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, 'work'),
+              child: const Text('Converti in lavoro'),
+            ),
+          ],
+        ),
+      );
+    } else {
+      action = await showDialog<String>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(_dateToString(item.date)),
+          content: const Text(
+            'Questa giornata è registrata come lavoro.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Annulla'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, 'holiday'),
+              child: const Text('Converti in ferie'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, 'range'),
+              child: const Text('Ferie per intervallo'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, 'edit'),
+              child: const Text('Modifica lavoro'),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (!mounted || action == null) return;
+
+    if (action == 'work' || action == 'edit') {
+      await _showWorkEditor(
+        initialDate: item.date,
+        existing: action == 'edit' ? day : null,
+      );
+    } else if (action == 'holiday') {
+      await _saveHoliday(day);
+    } else if (action == 'range') {
+      await _showHolidayRange();
+    }
+  }
+
+  Future<void> _showWorkEditor({
+    required DateTime initialDate,
+    WorkDay? existing,
+  }) async {
+    final settings = await DatabaseService.instance.getWorkSettings();
+
+    if (!mounted) return;
+
+    final defaultEntry = _parseTime(
+      settings['entryTime'] as String? ?? '09:00',
+    );
+
+    final defaultExit = _parseTime(
+      settings['exitTime'] as String? ?? '17:00',
+    );
+
+    DateTime selectedDate = DateTime(
+      existing?.date.year ?? initialDate.year,
+      existing?.date.month ?? initialDate.month,
+      existing?.date.day ?? initialDate.day,
+    );
+
+    TimeOfDay entryTime = existing == null || existing.isHoliday
+        ? defaultEntry
+        : _parseTime(existing.startTime, fallback: defaultEntry);
+
+    TimeOfDay exitTime = existing == null || existing.isHoliday
+        ? defaultExit
+        : _parseTime(existing.endTime, fallback: defaultExit);
+
+    int breakMinutes = existing == null || existing.isHoliday
+        ? settings['breakMinutes'] as int? ?? 60
+        : existing.breakMinutes;
+
+    final breakController = TextEditingController(
+      text: breakMinutes.toString(),
+    );
+
+    String? errorMessage;
+
+    final result = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            Future<void> chooseDate() async {
+              final picked = await showDatePicker(
+                context: context,
+                initialDate: selectedDate,
+                firstDate: DateTime(2000),
+                lastDate: DateTime(2100),
+                helpText: 'Seleziona il giorno lavorativo',
+              );
+
+              if (picked != null) {
+                setDialogState(() {
+                  selectedDate = picked;
+                });
+              }
+            }
+
+            Future<void> chooseEntry() async {
+              final picked = await showTimePicker(
+                context: context,
+                initialTime: entryTime,
+                helpText: 'Ora di entrata',
+                builder: (context, child) {
+                  return MediaQuery(
+                    data: MediaQuery.of(context).copyWith(
+                      alwaysUse24HourFormat: true,
+                    ),
+                    child: child!,
+                  );
+                },
+              );
+
+              if (picked != null) {
+                setDialogState(() {
+                  entryTime = picked;
+                });
+              }
+            }
+
+            Future<void> chooseExit() async {
+              final picked = await showTimePicker(
+                context: context,
+                initialTime: exitTime,
+                helpText: 'Ora di uscita',
+                builder: (context, child) {
+                  return MediaQuery(
+                    data: MediaQuery.of(context).copyWith(
+                      alwaysUse24HourFormat: true,
+                    ),
+                    child: child!,
+                  );
+                },
+              );
+
+              if (picked != null) {
+                setDialogState(() {
+                  exitTime = picked;
+                });
+              }
+            }
+
+            return AlertDialog(
+              title: Text(
+                existing == null || existing.isHoliday
+                    ? 'Nuova giornata lavorativa'
+                    : 'Modifica giornata',
+              ),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Data',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    const SizedBox(height: 6),
+                    OutlinedButton.icon(
+                      onPressed: chooseDate,
+                      icon: const Icon(Icons.calendar_today),
+                      label: Text(_dateToString(selectedDate)),
+                    ),
+                    const SizedBox(height: 16),
+                    const Text(
+                      'Entrata',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    const SizedBox(height: 6),
+                    OutlinedButton.icon(
+                      onPressed: chooseEntry,
+                      icon: const Icon(Icons.login),
+                      label: Text(_timeToString(entryTime)),
+                    ),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'Uscita',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    const SizedBox(height: 6),
+                    OutlinedButton.icon(
+                      onPressed: chooseExit,
+                      icon: const Icon(Icons.logout),
+                      label: Text(_timeToString(exitTime)),
+                    ),
+                    const SizedBox(height: 16),
+                    const Text(
+                      'Pausa in minuti',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    const SizedBox(height: 6),
+                    TextField(
+                      controller: breakController,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        hintText: 'Es. 60',
+                        border: OutlineInputBorder(),
+                        suffixText: 'minuti',
+                      ),
+                      onChanged: (value) {
+                        breakMinutes = int.tryParse(value) ?? -1;
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'La pausa iniziale viene presa dalle Impostazioni. '
+                      'Puoi modificarla anche per questa giornata.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: appGrey,
+                      ),
+                    ),
+                    if (errorMessage != null) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        errorMessage!,
+                        style: const TextStyle(
+                          color: Colors.red,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext, false),
+                  child: const Text('Annulla'),
+                ),
+                FilledButton(
+                  onPressed: () async {
+                    final parsedBreak =
+                        int.tryParse(breakController.text.trim());
+
+                    if (parsedBreak == null || parsedBreak < 0) {
+                      setDialogState(() {
+                        errorMessage = 'Inserisci una pausa valida.';
+                      });
+                      return;
+                    }
+
+                    final start = _timeToString(entryTime);
+                    final end = _timeToString(exitTime);
+
+                    if (exitTime.hour * 60 + exitTime.minute <=
+                        entryTime.hour * 60 + entryTime.minute) {
+                      setDialogState(() {
+                        errorMessage =
+                            "L'uscita deve essere successiva all'entrata.";
+                      });
+                      return;
+                    }
+
+                    try {
+                      if (existing == null) {
+                        await DatabaseService.instance.insertWorkDay(
+                          WorkDay(
+                            date: selectedDate,
+                            startTime: start,
+                            endTime: end,
+                            breakMinutes: parsedBreak,
+                            workedMinutes: 0,
+                          ),
+                        );
+                      } else if (existing.isHoliday) {
+                        await DatabaseService.instance
+                            .convertHolidayToWorkDay(
+                          id: existing.id!,
+                          startTime: start,
+                          endTime: end,
+                          breakMinutes: parsedBreak,
+                        );
+                      } else {
+                        await DatabaseService.instance.updateWorkDay(
+                          id: existing.id!,
+                          date: selectedDate,
+                          startTime: start,
+                          endTime: end,
+                          breakMinutes: parsedBreak,
+                        );
+                      }
+
+                      if (dialogContext.mounted) {
+                        Navigator.pop(dialogContext, true);
+                      }
+                    } catch (error) {
+                      setDialogState(() {
+                        errorMessage = error
+                            .toString()
+                            .replaceFirst('Bad state: ', '');
+                      });
+                    }
+                  },
+                  child: const Text('Salva'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    breakController.dispose();
+
+    if (result == true) {
+      await _loadDays();
+      _showMessage('Giornata lavorativa salvata!');
+    }
+  }
+
+  Future<void> _saveHoliday(WorkDay day) async {
+    try {
+      if (day.id == null) {
+        await DatabaseService.instance.insertHolidayDay(day.date);
+      } else {
+        await DatabaseService.instance.convertWorkDayToHoliday(day.id!);
+      }
+
+      await _loadDays();
+      _showMessage('Giornata registrata come ferie!');
+    } catch (error) {
+      _showMessage(
+        error.toString().replaceFirst('Bad state: ', ''),
+        error: true,
+      );
+    }
+  }
+
+  // Ora chiede separatamente la data di partenza e quella di fine.
+  Future<void> _showHolidayRange() async {
+    final today = DateTime.now();
+    DateTime? pickedStartDate;
+    DateTime? pickedEndDate;
+
+    // Prima scelta: giorno di partenza.
+    pickedStartDate = await showDatePicker(
+      context: context,
+      initialDate: today,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
+      helpText: 'Seleziona il primo giorno di ferie',
+      cancelText: 'Annulla',
+      confirmText: 'Continua',
+    );
+
+    if (pickedStartDate == null || !mounted) return;
+
+    // Seconda scelta: giorno di fine.
+    pickedEndDate = await showDatePicker(
+      context: context,
+      initialDate: pickedStartDate,
+      firstDate: pickedStartDate,
+      lastDate: DateTime(2100),
+      helpText: 'Seleziona l’ultimo giorno di ferie',
+      cancelText: 'Annulla',
+      confirmText: 'Conferma',
+    );
+
+    if (pickedEndDate == null || !mounted) return;
+
+    // Conferma finale dell'intervallo.
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Conferma ferie'),
+        content: Text(
+          'Vuoi registrare ferie dal '
+          '${_dateToString(pickedStartDate!)} '
+          'al ${_dateToString(pickedEndDate!)}?\n\n'
+          'Saranno inclusi tutti i giorni, anche sabati e domeniche.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Annulla'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Conferma'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm != true || !mounted) return;
+
+    try {
+      final inserted = await DatabaseService.instance.insertHolidayRange(
+        startDate: pickedStartDate,
+        endDate: pickedEndDate,
+      );
+
+      await _loadDays();
+
+      _showMessage(
+        'Registrate $inserted giornate di ferie!',
+      );
+    } catch (error) {
+      _showMessage(
+        error.toString().replaceFirst('Bad state: ', ''),
+        error: true,
+      );
+    }
   }
 
   @override
@@ -299,7 +803,6 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
 
             const SizedBox(height: 25),
 
-            // Selezione del mese.
             Container(
               padding: const EdgeInsets.symmetric(
                 horizontal: 12,
@@ -319,12 +822,15 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
                       color: appGreen,
                     ),
                   ),
-                  Text(
-                    _formattedMonth,
-                    style: const TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.bold,
-                      color: appText,
+                  Flexible(
+                    child: Text(
+                      _formattedMonth,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.bold,
+                        color: appText,
+                      ),
                     ),
                   ),
                   IconButton(
@@ -340,7 +846,6 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
 
             const SizedBox(height: 20),
 
-            // Totale ore lavorate.
             SummaryCard(
               title: 'Ore totali',
               value: _formatDuration(_totalMinutes),
@@ -350,7 +855,6 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
 
             const SizedBox(height: 12),
 
-            // Totale straordinari.
             SummaryCard(
               title: 'Straordinari',
               value: _formatDuration(_totalOvertimeMinutes),
@@ -360,7 +864,6 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
 
             const SizedBox(height: 12),
 
-            // Giornate e media.
             Row(
               children: [
                 Expanded(
@@ -376,11 +879,20 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
                   child: SummaryCard(
                     title: 'Media',
                     value: _formatDuration(_averageMinutes),
-                    subtitle: 'Al giorno',
+                    subtitle: 'Al giorno lavorato',
                     icon: Icons.trending_up,
                   ),
                 ),
               ],
+            ),
+
+            const SizedBox(height: 12),
+
+            SummaryCard(
+              title: 'Ferie',
+              value: '$_holidayDays',
+              subtitle: 'Giornate di ferie nel mese',
+              icon: Icons.beach_access,
             ),
 
             const SizedBox(height: 28),
@@ -396,18 +908,25 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
 
               final minutes = weekDays.fold<int>(
                 0,
-                (total, item) =>
-                    total + item.shift.workedMinutes,
+                (total, item) => total +
+                    (item.shift.isHoliday
+                        ? 0
+                        : item.shift.workedMinutes),
               );
 
               final overtimeMinutes = weekDays.fold<int>(
                 0,
-                (total, item) =>
-                    total + item.shift.overtimeMinutes,
+                (total, item) => total +
+                    (item.shift.isHoliday
+                        ? 0
+                        : item.shift.overtimeMinutes),
               );
 
-              final progress =
-                  (minutes / 2400).clamp(0.0, 1.0);
+              final holidayCount = weekDays
+                  .where((item) => item.shift.isHoliday)
+                  .length;
+
+              final progress = (minutes / 2400).clamp(0.0, 1.0);
 
               final key = monday.millisecondsSinceEpoch ~/ 1000;
               final isExpanded = _expandedWeeks.contains(key);
@@ -456,24 +975,28 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
                               mainAxisAlignment:
                                   MainAxisAlignment.spaceBetween,
                               children: [
-                                Row(
-                                  children: [
-                                    Icon(
-                                      isExpanded
-                                          ? Icons.keyboard_arrow_down
-                                          : Icons.keyboard_arrow_right,
-                                      color: appGreen,
-                                      size: 20,
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      'Settimana ${index + 1} ($range)',
-                                      style: const TextStyle(
-                                        color: appText,
-                                        fontWeight: FontWeight.w500,
+                                Flexible(
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        isExpanded
+                                            ? Icons.keyboard_arrow_down
+                                            : Icons.keyboard_arrow_right,
+                                        color: appGreen,
+                                        size: 20,
                                       ),
-                                    ),
-                                  ],
+                                      const SizedBox(width: 6),
+                                      Flexible(
+                                        child: Text(
+                                          'Settimana ${index + 1} ($range)',
+                                          style: const TextStyle(
+                                            color: appText,
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                                 Text(
                                   _formatDuration(minutes),
@@ -485,7 +1008,6 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
                               ],
                             ),
 
-                            // Straordinari della settimana.
                             if (overtimeMinutes > 0) ...[
                               const SizedBox(height: 5),
                               Padding(
@@ -495,6 +1017,21 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
                                   '${_formatDuration(overtimeMinutes)}',
                                   style: const TextStyle(
                                     color: Colors.deepOrange,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                            ],
+
+                            if (holidayCount > 0) ...[
+                              const SizedBox(height: 5),
+                              Padding(
+                                padding: const EdgeInsets.only(left: 30),
+                                child: Text(
+                                  'Ferie: $holidayCount',
+                                  style: const TextStyle(
+                                    color: Colors.teal,
                                     fontSize: 12,
                                     fontWeight: FontWeight.bold,
                                   ),
@@ -522,7 +1059,6 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
                       ),
                     ),
 
-                    // Dettaglio dei giorni della settimana.
                     AnimatedCrossFade(
                       firstChild: const SizedBox.shrink(),
                       secondChild: Container(
@@ -536,84 +1072,107 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
                           children: weekDays.map((item) {
                             final day = item.date;
                             final shift = item.shift;
-                            final hasWork = shift.workedMinutes > 0;
 
-                            return Padding(
-                              padding: const EdgeInsets.symmetric(
-                                vertical: 8,
-                              ),
-                              child: Row(
-                                crossAxisAlignment:
-                                    CrossAxisAlignment.start,
-                                children: [
-                                  // Giorno.
-                                  SizedBox(
-                                    width: 70,
-                                    child: Text(
-                                      _formatDate(day),
-                                      style: TextStyle(
-                                        color:
-                                            hasWork ? appText : appGrey,
-                                        fontWeight: FontWeight.w500,
+                            final hasRecord = shift.id != null;
+                            final hasWork = hasRecord &&
+                                !shift.isHoliday &&
+                                shift.workedMinutes > 0;
+
+                            final isHoliday = shift.isHoliday;
+
+                            return InkWell(
+                              onTap: () => _manageDay(item),
+                              borderRadius: BorderRadius.circular(10),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 10,
+                                  horizontal: 4,
+                                ),
+                                child: Row(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.center,
+                                  children: [
+                                    SizedBox(
+                                      width: 65,
+                                      child: Text(
+                                        _formatDate(day),
+                                        style: const TextStyle(
+                                          color: appText,
+                                          fontWeight: FontWeight.w500,
+                                        ),
                                       ),
                                     ),
-                                  ),
 
-                                  // Orario.
-                                  Expanded(
-                                    child: hasWork
-                                        ? Text(
-                                            '${shift.startTime} - '
-                                            '${shift.endTime}',
+                                    Expanded(
+                                      child: isHoliday
+                                          ? const Text(
+                                              'FERIE',
+                                              style: TextStyle(
+                                                color: Colors.teal,
+                                                fontSize: 13,
+                                                fontWeight: FontWeight.bold,
+                                              ),
+                                            )
+                                          : hasWork
+                                              ? Text(
+                                                  '${shift.startTime} - '
+                                                  '${shift.endTime}',
+                                                  style: const TextStyle(
+                                                    color: appText,
+                                                    fontSize: 13,
+                                                  ),
+                                                )
+                                              : const Text(
+                                                  'Aggiungi giornata',
+                                                  style: TextStyle(
+                                                    color: appGrey,
+                                                    fontSize: 12,
+                                                  ),
+                                                ),
+                                    ),
+
+                                    Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.end,
+                                      children: [
+                                        if (hasWork)
+                                          Text(
+                                            _formatDuration(
+                                              shift.workedMinutes,
+                                            ),
                                             style: const TextStyle(
-                                              color: appText,
-                                              fontSize: 13,
+                                              color: appGreen,
+                                              fontWeight: FontWeight.bold,
                                             ),
                                           )
-                                        : const Text(
-                                            '—',
-                                            style: TextStyle(
-                                              color: appGrey,
-                                              fontSize: 13,
+                                        else if (isHoliday)
+                                          const Icon(
+                                            Icons.beach_access,
+                                            color: Colors.teal,
+                                            size: 19,
+                                          )
+                                        else
+                                          const Icon(
+                                            Icons.add_circle_outline,
+                                            color: appGreen,
+                                            size: 19,
+                                          ),
+
+                                        if (hasWork &&
+                                            !shift.isInProgress &&
+                                            shift.overtimeMinutes > 0)
+                                          Text(
+                                            '+${_formatDuration(shift.overtimeMinutes)}',
+                                            style: const TextStyle(
+                                              color: Colors.deepOrange,
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.bold,
                                             ),
                                           ),
-                                  ),
-
-                                  // Ore lavorate e straordinari.
-                                  Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.end,
-                                    children: [
-                                      Text(
-                                        hasWork
-                                            ? _formatDuration(
-                                                shift.workedMinutes,
-                                              )
-                                            : '',
-                                        style: TextStyle(
-                                          color: hasWork
-                                              ? appGreen
-                                              : appGrey,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-
-                                      if (hasWork &&
-                                          !shift.isInProgress &&
-                                          shift.overtimeMinutes > 0) ...[
-                                        const SizedBox(height: 3),
-                                        Text(
-                                          '+${_formatDuration(shift.overtimeMinutes)}',
-                                          style: const TextStyle(
-                                            color: Colors.deepOrange,
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.bold,
-                                          ),
-                                        ),
                                       ],
-                                    ],
-                                  ),
-                                ],
+                                    ),
+                                  ],
+                                ),
                               ),
                             );
                           }).toList(),
@@ -643,7 +1202,9 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
                   SizedBox(width: 12),
                   Expanded(
                     child: Text(
-                      'Tocca una settimana per vedere tutti i giorni. '
+                      'Tocca una settimana per vedere i giorni. '
+                      'Tocca un giorno per aggiungere o modificare '
+                      'il lavoro oppure registrare le ferie. '
                       'Gli straordinari sono indicati in arancione.',
                       style: TextStyle(
                         color: appText,
@@ -661,7 +1222,6 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
   }
 }
 
-// Classe ausiliaria per accoppiare data e turno.
 class _DayWithShift {
   final DateTime date;
   final WorkDay shift;

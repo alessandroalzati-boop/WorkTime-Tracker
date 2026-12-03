@@ -1,3 +1,4 @@
+
 import 'dart:typed_data';
 
 import 'package:sqflite/sqflite.dart';
@@ -25,7 +26,7 @@ class DatabaseService {
 
     return openDatabase(
       path,
-      version: 5,
+      version: 6,
       onCreate: _createDB,
       onUpgrade: _upgradeDB,
     );
@@ -40,7 +41,8 @@ class DatabaseService {
         startTime TEXT NOT NULL,
         endTime TEXT NOT NULL,
         breakMinutes INTEGER NOT NULL,
-        workedMinutes INTEGER NOT NULL
+        workedMinutes INTEGER NOT NULL,
+        dayType TEXT NOT NULL DEFAULT 'work'
       )
     ''');
 
@@ -74,6 +76,13 @@ class DatabaseService {
       await db.execute('''
         ALTER TABLE app_preferences
         ADD COLUMN profileImage BLOB
+      ''');
+    }
+
+    if (oldVersion < 6) {
+      await db.execute('''
+        ALTER TABLE work_days
+        ADD COLUMN dayType TEXT NOT NULL DEFAULT 'work'
       ''');
     }
   }
@@ -151,6 +160,10 @@ class DatabaseService {
   }) async {
     final db = await database;
 
+    if (breakMinutes < 0) {
+      throw ArgumentError('La pausa non può essere negativa.');
+    }
+
     await db.insert(
       'work_settings',
       {
@@ -163,16 +176,201 @@ class DatabaseService {
     );
   }
 
-  // Salva una giornata completata.
+  // Converte una data in formato adatto al database.
+  String _dateToDatabase(DateTime date) {
+    final day = DateTime(date.year, date.month, date.day);
+    return day.toIso8601String();
+  }
+
+  // Controlla se esiste già una registrazione per una data.
+  Future<bool> _dateAlreadyExists(
+    DatabaseExecutor db,
+    DateTime date, {
+    int? excludedId,
+  }) async {
+    final formattedDate = _dateToDatabase(date);
+
+    final result = await db.query(
+      'work_days',
+      where: excludedId == null
+          ? 'date = ?'
+          : 'date = ? AND id != ?',
+      whereArgs: excludedId == null
+          ? [formattedDate]
+          : [formattedDate, excludedId],
+      limit: 1,
+    );
+
+    return result.isNotEmpty;
+  }
+
+  // Converte un orario HH:mm in minuti.
+  int _toMinutes(String time) {
+    final parts = time.split(':');
+
+    if (parts.length != 2) {
+      throw ArgumentError('Formato orario non valido.');
+    }
+
+    final hours = int.tryParse(parts[0]);
+    final minutes = int.tryParse(parts[1]);
+
+    if (hours == null ||
+        minutes == null ||
+        hours < 0 ||
+        hours > 23 ||
+        minutes < 0 ||
+        minutes > 59) {
+      throw ArgumentError('Orario non valido.');
+    }
+
+    return hours * 60 + minutes;
+  }
+
+  // Calcola le ore lavorate sottraendo la pausa.
+  int _calculateWorkedMinutes({
+    required String startTime,
+    required String endTime,
+    required int breakMinutes,
+  }) {
+    if (breakMinutes < 0) {
+      throw ArgumentError('La pausa non può essere negativa.');
+    }
+
+    final rawMinutes =
+        _toMinutes(endTime) - _toMinutes(startTime);
+
+    if (rawMinutes <= 0) {
+      throw ArgumentError(
+        "L'uscita deve essere dopo l'entrata.",
+      );
+    }
+
+    return rawMinutes <= breakMinutes
+        ? rawMinutes
+        : rawMinutes - breakMinutes;
+  }
+
+  // Salva una giornata lavorativa evitando duplicati.
   Future<int> insertWorkDay(WorkDay workDay) async {
+    if (workDay.isHoliday) {
+      throw ArgumentError(
+        'Usa insertHolidayDay per registrare una giornata di ferie.',
+      );
+    }
+
+    final workedMinutes = _calculateWorkedMinutes(
+      startTime: workDay.startTime,
+      endTime: workDay.endTime,
+      breakMinutes: workDay.breakMinutes,
+    );
+
     final db = await database;
 
-    return db.insert('work_days', {
-      'date': workDay.date.toIso8601String(),
-      'startTime': workDay.startTime,
-      'endTime': workDay.endTime,
-      'breakMinutes': workDay.breakMinutes,
-      'workedMinutes': workDay.workedMinutes,
+    return db.transaction((txn) async {
+      final exists = await _dateAlreadyExists(
+        txn,
+        workDay.date,
+      );
+
+      if (exists) {
+        throw StateError(
+          'Esiste già una registrazione per questa data.',
+        );
+      }
+
+      return txn.insert('work_days', {
+        'date': _dateToDatabase(workDay.date),
+        'startTime': workDay.startTime,
+        'endTime': workDay.endTime,
+        'breakMinutes': workDay.breakMinutes,
+        'workedMinutes': workedMinutes,
+        'dayType': 'work',
+      });
+    });
+  }
+
+  // Inserisce una singola giornata di ferie.
+  Future<int> insertHolidayDay(DateTime date) async {
+    final db = await database;
+
+    return db.transaction((txn) async {
+      final exists = await _dateAlreadyExists(txn, date);
+
+      if (exists) {
+        throw StateError(
+          'Esiste già una registrazione per questa data.',
+        );
+      }
+
+      return txn.insert('work_days', {
+        'date': _dateToDatabase(date),
+        'startTime': '--:--',
+        'endTime': '--:--',
+        'breakMinutes': 0,
+        'workedMinutes': 0,
+        'dayType': 'holiday',
+      });
+    });
+  }
+
+  // Inserisce ferie per un intervallo di date, estremi inclusi.
+  // Comprende anche sabati e domeniche.
+  Future<int> insertHolidayRange({
+    required DateTime startDate,
+    required DateTime endDate,
+  }) async {
+    final start = DateTime(
+      startDate.year,
+      startDate.month,
+      startDate.day,
+    );
+
+    final end = DateTime(
+      endDate.year,
+      endDate.month,
+      endDate.day,
+    );
+
+    if (end.isBefore(start)) {
+      throw ArgumentError(
+        'La data finale non può precedere quella iniziale.',
+      );
+    }
+
+    final db = await database;
+
+    return db.transaction((txn) async {
+      int insertedDays = 0;
+
+      for (
+        DateTime date = start;
+        !date.isAfter(end);
+        date = date.add(const Duration(days: 1))
+      ) {
+        final exists = await _dateAlreadyExists(txn, date);
+
+        if (exists) {
+          throw StateError(
+            'Esiste già una registrazione per il '
+            '${date.day}/${date.month}/${date.year}. '
+            'Nessuna nuova giornata è stata inserita.',
+          );
+        }
+
+        await txn.insert('work_days', {
+          'date': _dateToDatabase(date),
+          'startTime': '--:--',
+          'endTime': '--:--',
+          'breakMinutes': 0,
+          'workedMinutes': 0,
+          'dayType': 'holiday',
+        });
+
+        insertedDays++;
+      }
+
+      return insertedDays;
     });
   }
 
@@ -181,6 +379,10 @@ class DatabaseService {
     required DateTime startTime,
     required int breakMinutes,
   }) async {
+    if (breakMinutes < 0) {
+      throw ArgumentError('La pausa non può essere negativa.');
+    }
+
     final db = await database;
 
     await db.insert(
@@ -210,16 +412,31 @@ class DatabaseService {
   }
 
   // Completa il turno e lo salva in una transazione.
+  // Se esiste già una registrazione per la data,
+  // non sovrascrive i dati esistenti.
   Future<void> completeActiveShift(WorkDay workDay) async {
     final db = await database;
 
     await db.transaction((txn) async {
+      final exists = await _dateAlreadyExists(
+        txn,
+        workDay.date,
+      );
+
+      if (exists) {
+        throw StateError(
+          'Esiste già una registrazione per questa data. '
+          'Il turno attivo non è stato eliminato.',
+        );
+      }
+
       await txn.insert('work_days', {
-        'date': workDay.date.toIso8601String(),
+        'date': _dateToDatabase(workDay.date),
         'startTime': workDay.startTime,
         'endTime': workDay.endTime,
         'breakMinutes': workDay.breakMinutes,
         'workedMinutes': workDay.workedMinutes,
+        'dayType': 'work',
       });
 
       await txn.delete(
@@ -228,14 +445,6 @@ class DatabaseService {
         whereArgs: [1],
       );
     });
-  }
-
-  // Converte un orario HH:mm in minuti.
-  int _toMinutes(String time) {
-    final parts = time.split(':');
-
-    return int.parse(parts[0]) * 60 +
-        int.parse(parts[1]);
   }
 
   // Calcola i minuti di lavoro ordinario dalle Impostazioni.
@@ -251,7 +460,6 @@ class DatabaseService {
 
     int ordinaryMinutes = exitMinutes - entryMinutes;
 
-    // Gestisce i turni che terminano dopo mezzanotte.
     if (ordinaryMinutes < 0) {
       ordinaryMinutes += 24 * 60;
     }
@@ -265,16 +473,16 @@ class DatabaseService {
   Future<List<WorkDay>> getAllWorkDays() async {
     final db = await database;
 
-    // Recupera la durata lavorativa ordinaria dalle Impostazioni.
     final ordinaryMinutes = await _getOrdinaryWorkMinutes();
 
-    // Recupera le giornate completate.
     final result = await db.query(
       'work_days',
       orderBy: 'date DESC',
     );
 
     final days = result.map((row) {
+      final dayType = row['dayType'] as String? ?? 'work';
+
       return WorkDay(
         id: row['id'] as int,
         date: DateTime.parse(row['date'] as String),
@@ -283,6 +491,9 @@ class DatabaseService {
         breakMinutes: row['breakMinutes'] as int,
         workedMinutes: row['workedMinutes'] as int,
         ordinaryWorkMinutes: ordinaryMinutes,
+        type: dayType == 'holiday'
+            ? WorkDayType.holiday
+            : WorkDayType.work,
       );
     }).toList();
 
@@ -321,6 +532,163 @@ class DatabaseService {
   String _formatTime(DateTime time) {
     return '${time.hour.toString().padLeft(2, '0')}:'
         '${time.minute.toString().padLeft(2, '0')}';
+  }
+
+  // Modifica entrata e uscita di una giornata.
+  Future<int> updateWorkDayTimes({
+    required int id,
+    required String startTime,
+    required String endTime,
+  }) async {
+    final db = await database;
+
+    final rows = await db.query(
+      'work_days',
+      columns: ['breakMinutes', 'dayType'],
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+
+    if (rows.isEmpty) {
+      throw StateError('Giornata non trovata.');
+    }
+
+    if (rows.first['dayType'] == 'holiday') {
+      throw StateError('La giornata è registrata come ferie.');
+    }
+
+    final breakMinutes = rows.first['breakMinutes'] as int;
+
+    final workedMinutes = _calculateWorkedMinutes(
+      startTime: startTime,
+      endTime: endTime,
+      breakMinutes: breakMinutes,
+    );
+
+    await db.update(
+      'work_days',
+      {
+        'startTime': startTime,
+        'endTime': endTime,
+        'workedMinutes': workedMinutes,
+      },
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+
+    return workedMinutes;
+  }
+
+  // Modifica data, entrata, uscita e pausa di una giornata.
+  Future<int> updateWorkDay({
+    required int id,
+    required DateTime date,
+    required String startTime,
+    required String endTime,
+    required int breakMinutes,
+  }) async {
+    final db = await database;
+
+    final workedMinutes = _calculateWorkedMinutes(
+      startTime: startTime,
+      endTime: endTime,
+      breakMinutes: breakMinutes,
+    );
+
+    return db.transaction((txn) async {
+      final existing = await txn.query(
+        'work_days',
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+
+      if (existing.isEmpty) {
+        throw StateError('Giornata non trovata.');
+      }
+
+      final dateExists = await _dateAlreadyExists(
+        txn,
+        date,
+        excludedId: id,
+      );
+
+      if (dateExists) {
+        throw StateError(
+          'Esiste già una registrazione per questa data.',
+        );
+      }
+
+      await txn.update(
+        'work_days',
+        {
+          'date': _dateToDatabase(date),
+          'startTime': startTime,
+          'endTime': endTime,
+          'breakMinutes': breakMinutes,
+          'workedMinutes': workedMinutes,
+          'dayType': 'work',
+        },
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+
+      return workedMinutes;
+    });
+  }
+
+  // Trasforma una giornata lavorativa in ferie.
+  Future<void> convertWorkDayToHoliday(int id) async {
+    final db = await database;
+
+    final updated = await db.update(
+      'work_days',
+      {
+        'startTime': '--:--',
+        'endTime': '--:--',
+        'breakMinutes': 0,
+        'workedMinutes': 0,
+        'dayType': 'holiday',
+      },
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+
+    if (updated == 0) {
+      throw StateError('Giornata non trovata.');
+    }
+  }
+
+  // Trasforma una giornata di ferie in giornata lavorativa.
+  Future<void> convertHolidayToWorkDay({
+    required int id,
+    required String startTime,
+    required String endTime,
+    required int breakMinutes,
+  }) async {
+    final db = await database;
+
+    final workedMinutes = _calculateWorkedMinutes(
+      startTime: startTime,
+      endTime: endTime,
+      breakMinutes: breakMinutes,
+    );
+
+    final updated = await db.update(
+      'work_days',
+      {
+        'startTime': startTime,
+        'endTime': endTime,
+        'breakMinutes': breakMinutes,
+        'workedMinutes': workedMinutes,
+        'dayType': 'work',
+      },
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+
+    if (updated == 0) {
+      throw StateError('Giornata non trovata.');
+    }
   }
 
   // Converte i dati dell'immagine in Uint8List.
@@ -429,54 +797,6 @@ class DatabaseService {
       where: 'id = ?',
       whereArgs: [id],
     );
-  }
-
-  // Aggiorna entrata e uscita di una giornata completata,
-  // ricalcola le ore lavorate e le restituisce.
-  Future<int> updateWorkDayTimes({
-    required int id,
-    required String startTime,
-    required String endTime,
-  }) async {
-    final db = await database;
-
-    // Recupera la pausa già salvata per questa giornata.
-    final rows = await db.query(
-      'work_days',
-      columns: ['breakMinutes'],
-      where: 'id = ?',
-      whereArgs: [id],
-    );
-
-    if (rows.isEmpty) {
-      throw StateError('Giornata non trovata');
-    }
-
-    final breakMinutes = rows.first['breakMinutes'] as int;
-
-    final rawMinutes = _toMinutes(endTime) - _toMinutes(startTime);
-
-    // L'uscita deve essere dopo l'entrata.
-    if (rawMinutes <= 0) {
-      throw ArgumentError("L'uscita deve essere dopo l'entrata");
-    }
-
-    // Stessa logica della Home: sottrae la pausa solo se serve.
-    final workedMinutes =
-        rawMinutes <= breakMinutes ? rawMinutes : rawMinutes - breakMinutes;
-
-    await db.update(
-      'work_days',
-      {
-        'startTime': startTime,
-        'endTime': endTime,
-        'workedMinutes': workedMinutes,
-      },
-      where: 'id = ?',
-      whereArgs: [id],
-    );
-
-    return workedMinutes;
   }
 
   // Chiude la connessione al database.

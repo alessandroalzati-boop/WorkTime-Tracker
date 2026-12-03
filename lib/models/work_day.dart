@@ -1,4 +1,9 @@
 
+enum WorkDayType {
+  work,
+  holiday,
+}
+
 class WorkDay {
   final int? id;
   final DateTime date;
@@ -7,9 +12,8 @@ class WorkDay {
   final int breakMinutes;
   final int workedMinutes;
   final bool isInProgress;
-
-  // Minuti di lavoro ordinario previsti dalle Impostazioni.
   final int ordinaryWorkMinutes;
+  final WorkDayType type;
 
   const WorkDay({
     this.id,
@@ -20,26 +24,28 @@ class WorkDay {
     required this.workedMinutes,
     this.isInProgress = false,
     this.ordinaryWorkMinutes = 420,
+    this.type = WorkDayType.work,
   });
 
-  // Formatta le ore lavorate.
+  bool get isHoliday => type == WorkDayType.holiday;
+
   String get formattedHours {
+    if (isHoliday) return 'Ferie';
+
     final hours = workedMinutes ~/ 60;
     final minutes = workedMinutes % 60;
 
     return '${hours}h ${minutes.toString().padLeft(2, '0')}m';
   }
 
-  // Calcola gli straordinari.
   int get overtimeMinutes {
-    if (isInProgress) return 0;
+    if (isInProgress || isHoliday) return 0;
 
     final overtime = workedMinutes - ordinaryWorkMinutes;
 
     return overtime > 0 ? overtime : 0;
   }
 
-  // Formatta gli straordinari.
   String get formattedOvertime {
     final hours = overtimeMinutes ~/ 60;
     final minutes = overtimeMinutes % 60;
@@ -47,7 +53,6 @@ class WorkDay {
     return '${hours}h ${minutes.toString().padLeft(2, '0')}m';
   }
 
-  // Formatta la data.
   String get formattedDate {
     return '${date.day.toString().padLeft(2, '0')}/'
         '${date.month.toString().padLeft(2, '0')}/'

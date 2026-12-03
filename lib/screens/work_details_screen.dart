@@ -1,3 +1,4 @@
+
 import 'package:flutter/material.dart';
 
 import '../models/work_day.dart';
@@ -21,7 +22,6 @@ class _WorkDetailsScreenState extends State<WorkDetailsScreen> {
   @override
   void initState() {
     super.initState();
-
     _day = widget.day;
   }
 
@@ -29,10 +29,23 @@ class _WorkDetailsScreenState extends State<WorkDetailsScreen> {
   TimeOfDay _parseTime(String time) {
     final parts = time.split(':');
 
-    return TimeOfDay(
-      hour: int.parse(parts[0]),
-      minute: int.parse(parts[1]),
-    );
+    if (parts.length != 2) {
+      return const TimeOfDay(hour: 9, minute: 0);
+    }
+
+    final hour = int.tryParse(parts[0]);
+    final minute = int.tryParse(parts[1]);
+
+    if (hour == null ||
+        minute == null ||
+        hour < 0 ||
+        hour > 23 ||
+        minute < 0 ||
+        minute > 59) {
+      return const TimeOfDay(hour: 9, minute: 0);
+    }
+
+    return TimeOfDay(hour: hour, minute: minute);
   }
 
   // Converte TimeOfDay in "HH:mm".
@@ -53,16 +66,18 @@ class _WorkDetailsScreenState extends State<WorkDetailsScreen> {
 
   // Apre il selettore orario e salva la modifica.
   Future<void> _editTime({required bool isStart}) async {
-    if (_isSaving || _day.id == null) return;
+    // Le giornate di ferie non possono modificare gli orari.
+    if (_isSaving || _day.id == null || _day.isHoliday) return;
 
-    final current = _parseTime(isStart ? _day.startTime : _day.endTime);
+    final current = _parseTime(
+      isStart ? _day.startTime : _day.endTime,
+    );
 
     final picked = await showTimePicker(
       context: context,
       initialTime: current,
       helpText: isStart ? 'Orario di entrata' : 'Orario di uscita',
       builder: (context, child) {
-        // Formato 24 ore.
         return MediaQuery(
           data: MediaQuery.of(context).copyWith(
             alwaysUse24HourFormat: true,
@@ -77,7 +92,6 @@ class _WorkDetailsScreenState extends State<WorkDetailsScreen> {
     final newStart = isStart ? _formatTime(picked) : _day.startTime;
     final newEnd = isStart ? _day.endTime : _formatTime(picked);
 
-    // Controllo: l'uscita deve essere dopo l'entrata.
     final startMinutes = _toMinutes(newStart);
     final endMinutes = _toMinutes(newEnd);
 
@@ -117,8 +131,10 @@ class _WorkDetailsScreenState extends State<WorkDetailsScreen> {
     } catch (error) {
       if (!mounted) return;
 
-      _showMessage('Errore durante il salvataggio: $error',
-          color: Colors.red);
+      _showMessage(
+        'Errore durante il salvataggio: $error',
+        color: Colors.red,
+      );
     } finally {
       if (mounted) {
         setState(() => _isSaving = false);
@@ -130,16 +146,27 @@ class _WorkDetailsScreenState extends State<WorkDetailsScreen> {
   int _toMinutes(String time) {
     final parts = time.split(':');
 
-    return int.parse(parts[0]) * 60 + int.parse(parts[1]);
+    if (parts.length != 2) return 0;
+
+    final hour = int.tryParse(parts[0]);
+    final minute = int.tryParse(parts[1]);
+
+    if (hour == null || minute == null) return 0;
+
+    return hour * 60 + minute;
   }
 
   @override
   Widget build(BuildContext context) {
+    final isHoliday = _day.isHoliday;
+
     return Scaffold(
       backgroundColor: appBackground,
       appBar: AppBar(
         backgroundColor: appBackground,
-        title: const Text('Dettaglio turno'),
+        title: Text(
+          isHoliday ? 'Dettaglio ferie' : 'Dettaglio turno',
+        ),
       ),
       body: ListView(
         padding: const EdgeInsets.all(20),
@@ -152,26 +179,39 @@ class _WorkDetailsScreenState extends State<WorkDetailsScreen> {
             ),
             child: Column(
               children: [
-                const Icon(
-                  Icons.check_circle_outline,
+                Icon(
+                  isHoliday
+                      ? Icons.beach_access
+                      : Icons.check_circle_outline,
                   color: Colors.white,
                   size: 38,
                 ),
+
                 const SizedBox(height: 12),
-                const Text(
-                  'Giornata completata',
-                  style: TextStyle(color: Colors.white70, fontSize: 14),
-                ),
-                const SizedBox(height: 8),
+
                 Text(
-                  _day.formattedHours,
+                  isHoliday
+                      ? 'Giornata di ferie'
+                      : 'Giornata completata',
+                  style: const TextStyle(
+                    color: Colors.white70,
+                    fontSize: 14,
+                  ),
+                ),
+
+                const SizedBox(height: 8),
+
+                Text(
+                  isHoliday ? 'FERIE' : _day.formattedHours,
                   style: const TextStyle(
                     color: Colors.white,
                     fontSize: 35,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
+
                 const SizedBox(height: 5),
+
                 Text(
                   _day.formattedDate,
                   style: const TextStyle(color: Colors.white70),
@@ -182,9 +222,9 @@ class _WorkDetailsScreenState extends State<WorkDetailsScreen> {
 
           const SizedBox(height: 25),
 
-          const Text(
-            'Informazioni turno',
-            style: TextStyle(
+          Text(
+            isHoliday ? 'Informazioni ferie' : 'Informazioni turno',
+            style: const TextStyle(
               fontSize: 18,
               fontWeight: FontWeight.bold,
               color: appText,
@@ -193,48 +233,67 @@ class _WorkDetailsScreenState extends State<WorkDetailsScreen> {
 
           const SizedBox(height: 6),
 
-          const Text(
-            'Tocca entrata o uscita per modificarle',
-            style: TextStyle(color: appGrey, fontSize: 13),
+          Text(
+            isHoliday
+                ? 'Questa giornata è registrata come ferie.'
+                : 'Tocca entrata o uscita per modificarle',
+            style: const TextStyle(
+              color: appGrey,
+              fontSize: 13,
+            ),
           ),
 
           const SizedBox(height: 15),
 
-          _DetailRow(
-            icon: Icons.login,
-            title: 'Entrata',
-            value: _day.startTime,
-            editable: true,
-            onTap: () => _editTime(isStart: true),
-          ),
+          if (isHoliday) ...[
+            const _DetailRow(
+              icon: Icons.beach_access,
+              title: 'Tipo di giornata',
+              value: 'Ferie',
+            ),
 
-          _DetailRow(
-            icon: Icons.logout,
-            title: 'Uscita',
-            value: _day.endTime,
-            editable: true,
-            onTap: () => _editTime(isStart: false),
-          ),
+            const _DetailRow(
+              icon: Icons.access_time,
+              title: 'Ore lavorate',
+              value: '0h 00m',
+            ),
+          ] else ...[
+            _DetailRow(
+              icon: Icons.login,
+              title: 'Entrata',
+              value: _day.startTime,
+              editable: true,
+              onTap: () => _editTime(isStart: true),
+            ),
 
-          _DetailRow(
-            icon: Icons.coffee_outlined,
-            title: 'Pausa',
-            value: '${_day.breakMinutes} minuti',
-          ),
+            _DetailRow(
+              icon: Icons.logout,
+              title: 'Uscita',
+              value: _day.endTime,
+              editable: true,
+              onTap: () => _editTime(isStart: false),
+            ),
 
-          _DetailRow(
-            icon: Icons.access_time,
-            title: 'Tempo lavorato',
-            value: _day.formattedHours,
-          ),
+            _DetailRow(
+              icon: Icons.coffee_outlined,
+              title: 'Pausa',
+              value: '${_day.breakMinutes} minuti',
+            ),
 
-          _DetailRow(
-            icon: Icons.trending_up,
-            title: 'Straordinari',
-            value: _day.formattedOvertime,
-            valueColor: Colors.deepOrange,
-            iconColor: Colors.deepOrange,
-          ),
+            _DetailRow(
+              icon: Icons.access_time,
+              title: 'Tempo lavorato',
+              value: _day.formattedHours,
+            ),
+
+            _DetailRow(
+              icon: Icons.trending_up,
+              title: 'Straordinari',
+              value: _day.formattedOvertime,
+              valueColor: Colors.deepOrange,
+              iconColor: Colors.deepOrange,
+            ),
+          ],
         ],
       ),
     );
@@ -275,7 +334,9 @@ class _DetailRow extends StatelessWidget {
             child: Row(
               children: [
                 Icon(icon, color: iconColor, size: 23),
+
                 const SizedBox(width: 14),
+
                 Expanded(
                   child: Text(
                     title,
@@ -285,6 +346,7 @@ class _DetailRow extends StatelessWidget {
                     ),
                   ),
                 ),
+
                 Text(
                   value,
                   style: TextStyle(
@@ -292,6 +354,7 @@ class _DetailRow extends StatelessWidget {
                     color: valueColor,
                   ),
                 ),
+
                 if (editable) ...[
                   const SizedBox(width: 10),
                   const Icon(

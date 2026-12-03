@@ -49,7 +49,6 @@ class _HomeScreenState extends State<HomeScreen>
     super.dispose();
   }
 
-  // Recupera la registrazione di oggi, se presente.
   Future<WorkDay?> _getTodayRecord() async {
     final now = DateTime.now();
 
@@ -72,7 +71,6 @@ class _HomeScreenState extends State<HomeScreen>
     return null;
   }
 
-  // Mostra un messaggio in base al tipo di registrazione.
   void _showAlreadyRegisteredMessage(WorkDay existing) {
     final message = existing.isHoliday
         ? 'Oggi è già impostato come giorno di ferie!'
@@ -87,7 +85,20 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-  // Ripristina il turno e controlla se oggi è ferie.
+  // Recupera gli orari di una giornata manuale.
+  DateTime _parseRecordTime(DateTime date, String time) {
+    final parts = time.split(':');
+
+    return DateTime(
+      date.year,
+      date.month,
+      date.day,
+      int.parse(parts[0]),
+      int.parse(parts[1]),
+    );
+  }
+
+  // Ripristina il turno e controlla la registrazione di oggi.
   Future<void> _restoreActiveShift() async {
     try {
       final todayRecord = await _getTodayRecord();
@@ -105,6 +116,7 @@ class _HomeScreenState extends State<HomeScreen>
       if (!mounted) return;
 
       if (activeShift != null) {
+        // Esiste un turno avviato con il timer.
         final start = DateTime.parse(
           activeShift['startDateTime'] as String,
         );
@@ -128,6 +140,25 @@ class _HomeScreenState extends State<HomeScreen>
         } catch (error) {
           debugPrint('Errore ripristino notifiche: $error');
         }
+      } else if (todayRecord != null && !todayRecord.isHoliday) {
+        // Non c'è un timer attivo, ma esiste una giornata
+        // lavorativa inserita manualmente.
+        final start = _parseRecordTime(
+          todayRecord.date,
+          todayRecord.startTime,
+        );
+
+        final end = _parseRecordTime(
+          todayRecord.date,
+          todayRecord.endTime,
+        );
+
+        setState(() {
+          _startTime = start;
+          _endTime = end;
+          _breakMinutes = todayRecord.breakMinutes;
+          _elapsed = end.difference(start);
+        });
       } else {
         final settings =
             await DatabaseService.instance.getWorkSettings();
@@ -166,7 +197,6 @@ class _HomeScreenState extends State<HomeScreen>
     });
   }
 
-  // Avvia il turno controllando prima che oggi sia libero.
   Future<void> _startWork() async {
     if (_isWorking || _isSaving || _isLoading) return;
 
@@ -236,7 +266,6 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
-  // Imposta oggi come ferie oppure converte una giornata lavorativa.
   Future<void> _setTodayAsHoliday() async {
     if (_isWorking ||
         _isSaving ||
@@ -246,12 +275,10 @@ class _HomeScreenState extends State<HomeScreen>
     }
 
     try {
-      // Primo controllo: verifica la registrazione di oggi.
       final existing = await _getTodayRecord();
 
       if (!mounted) return;
 
-      // Se oggi è già ferie, mostra il messaggio.
       if (existing != null && existing.isHoliday) {
         setState(() {
           _isTodayHoliday = true;
@@ -261,10 +288,8 @@ class _HomeScreenState extends State<HomeScreen>
         return;
       }
 
-      // Controlla se dobbiamo convertire una giornata lavorativa.
       final isConvertingWork = existing != null;
 
-      // Chiede conferma all'utente.
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (dialogContext) {
@@ -310,12 +335,10 @@ class _HomeScreenState extends State<HomeScreen>
         _isSettingHoliday = true;
       });
 
-      // Secondo controllo: verifica nuovamente il database.
       final latestRecord = await _getTodayRecord();
 
       if (!mounted) return;
 
-      // Se nel frattempo è diventato ferie, non creare duplicati.
       if (latestRecord != null && latestRecord.isHoliday) {
         setState(() {
           _isTodayHoliday = true;
@@ -326,12 +349,10 @@ class _HomeScreenState extends State<HomeScreen>
       }
 
       if (latestRecord != null) {
-        // Converte la giornata lavorativa esistente in ferie.
         await DatabaseService.instance.convertWorkDayToHoliday(
           latestRecord.id!,
         );
       } else {
-        // Inserisce una nuova giornata di ferie.
         final now = DateTime.now();
 
         final today = DateTime(
@@ -544,7 +565,6 @@ class _HomeScreenState extends State<HomeScreen>
 
             const SizedBox(height: 25),
 
-            // CARD PRINCIPALE DEL TIMER.
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(25),
@@ -592,7 +612,6 @@ class _HomeScreenState extends State<HomeScreen>
 
                   const SizedBox(height: 25),
 
-                  // PULSANTE TIMER.
                   SizedBox(
                     width: double.infinity,
                     child: ElevatedButton.icon(
@@ -625,7 +644,6 @@ class _HomeScreenState extends State<HomeScreen>
 
                   const SizedBox(height: 12),
 
-                  // PULSANTE FERIE.
                   SizedBox(
                     width: double.infinity,
                     child: OutlinedButton.icon(

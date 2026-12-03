@@ -270,115 +270,122 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
         '${time.minute.toString().padLeft(2, '0')}';
   }
 
-  Future<void> _manageDay(_DayWithShift item) async {
-    final day = item.shift;
+  
+Future<void> _manageDay(_DayWithShift item) async {
+  final day = item.shift;
 
-    if (day.isInProgress) {
-      _showMessage(
-        'Non puoi modificare una giornata mentre il timer è attivo.',
-      );
-      return;
-    }
-
-    final hasRecord = day.id != null;
-
-    String? action;
-
-    if (!hasRecord) {
-      action = await showDialog<String>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: Text(_dateToString(item.date)),
-          content: const Text(
-            'Cosa vuoi registrare per questa giornata?',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Annulla'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, 'holiday'),
-              child: const Text('Ferie'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(dialogContext, 'work'),
-              child: const Text('Lavoro'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, 'range'),
-              child: const Text('Ferie per intervallo'),
-            ),
-          ],
-        ),
-      );
-    } else if (day.isHoliday) {
-      action = await showDialog<String>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: Text(_dateToString(item.date)),
-          content: const Text(
-            'Questa giornata è registrata come ferie.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Annulla'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, 'range'),
-              child: const Text('Ferie per intervallo'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(dialogContext, 'work'),
-              child: const Text('Converti in lavoro'),
-            ),
-          ],
-        ),
-      );
-    } else {
-      action = await showDialog<String>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: Text(_dateToString(item.date)),
-          content: const Text(
-            'Questa giornata è registrata come lavoro.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Annulla'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, 'holiday'),
-              child: const Text('Converti in ferie'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, 'range'),
-              child: const Text('Ferie per intervallo'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(dialogContext, 'edit'),
-              child: const Text('Modifica lavoro'),
-            ),
-          ],
-        ),
-      );
-    }
-
-    if (!mounted || action == null) return;
-
-    if (action == 'work' || action == 'edit') {
-      await _showWorkEditor(
-        initialDate: item.date,
-        existing: action == 'edit' ? day : null,
-      );
-    } else if (action == 'holiday') {
-      await _saveHoliday(day);
-    } else if (action == 'range') {
-      await _showHolidayRange();
-    }
+  if (day.isInProgress) {
+    _showMessage(
+      'Non puoi modificare una giornata mentre il timer è attivo.',
+    );
+    return;
   }
+
+  final hasRecord = day.id != null;
+
+  String? action;
+
+  if (!hasRecord) {
+    action = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(_dateToString(item.date)),
+        content: const Text(
+          'Cosa vuoi registrare per questa giornata?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Annulla'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, 'holiday'),
+            child: const Text('Ferie'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, 'work'),
+            child: const Text('Lavoro'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, 'range'),
+            child: const Text('Ferie per intervallo'),
+          ),
+        ],
+      ),
+    );
+  } else if (day.isHoliday) {
+    action = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(_dateToString(item.date)),
+        content: const Text(
+          'Questa giornata è registrata come ferie.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Annulla'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, 'range'),
+            child: const Text('Ferie per intervallo'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, 'work'),
+            child: const Text('Converti in lavoro'),
+          ),
+        ],
+      ),
+    );
+  } else {
+    action = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(_dateToString(item.date)),
+        content: const Text(
+          'Questa giornata è registrata come lavoro.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Annulla'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, 'holiday'),
+            child: const Text('Converti in ferie'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, 'range'),
+            child: const Text('Ferie per intervallo'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, 'edit'),
+            child: const Text('Modifica lavoro'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  if (!mounted || action == null) return;
+
+  if (action == 'work' || action == 'edit') {
+    await _showWorkEditor(
+      initialDate: item.date,
+
+      // Se è una conversione da ferie a lavoro,
+      // passiamo la registrazione già esistente.
+      existing: (action == 'edit' || day.isHoliday)
+          ? day
+          : null,
+    );
+  } else if (action == 'holiday') {
+    await _saveHoliday(day);
+  } else if (action == 'range') {
+    await _showHolidayRange();
+  }
+}
+
 
   Future<void> _showWorkEditor({
     required DateTime initialDate,

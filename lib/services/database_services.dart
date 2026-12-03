@@ -204,6 +204,12 @@ class DatabaseService {
     return result.isNotEmpty;
   }
 
+  // Controlla se esiste già una registrazione per il giorno indicato.
+  Future<bool> hasWorkDayForDate(DateTime date) async {
+    final db = await database;
+    return _dateAlreadyExists(db, date);
+  }
+
   // Converte un orario HH:mm in minuti.
   int _toMinutes(String time) {
     final parts = time.split(':');
@@ -374,7 +380,7 @@ class DatabaseService {
     });
   }
 
-  // Registra il turno appena iniziato.
+  // Registra il turno appena iniziato, evitando duplicati.
   Future<void> saveActiveShift({
     required DateTime startTime,
     required int breakMinutes,
@@ -385,15 +391,35 @@ class DatabaseService {
 
     final db = await database;
 
-    await db.insert(
-      'active_shift',
-      {
+    await db.transaction((txn) async {
+      // Controlla se esiste già una registrazione per questa data.
+      final exists = await _dateAlreadyExists(txn, startTime);
+
+      if (exists) {
+        throw StateError(
+          'Esiste già una registrazione per questa data. '
+          'Non puoi avviare un nuovo turno.',
+        );
+      }
+
+      // Controlla se esiste già un turno attivo.
+      final activeShift = await txn.query(
+        'active_shift',
+        where: 'id = ?',
+        whereArgs: [1],
+      );
+
+      if (activeShift.isNotEmpty) {
+        throw StateError('Esiste già un turno attivo.');
+      }
+
+      // Salva il nuovo turno senza sovrascrivere quello precedente.
+      await txn.insert('active_shift', {
         'id': 1,
         'startDateTime': startTime.toIso8601String(),
         'breakMinutes': breakMinutes,
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+      });
+    });
   }
 
   // Recupera il turno ancora aperto.

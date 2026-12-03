@@ -1,3 +1,4 @@
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -29,6 +30,8 @@ class _HomeScreenState extends State<HomeScreen>
 
   bool _isSaving = false;
   bool _isLoading = true;
+  bool _isSettingHoliday = false;
+  bool _isTodayHoliday = false;
 
   bool get _isWorking => _startTime != null && _endTime == null;
 
@@ -46,14 +49,68 @@ class _HomeScreenState extends State<HomeScreen>
     super.dispose();
   }
 
+  // Recupera la registrazione di oggi, se presente.
+  Future<WorkDay?> _getTodayRecord() async {
+    final now = DateTime.now();
+
+    final today = DateTime(
+      now.year,
+      now.month,
+      now.day,
+    );
+
+    final days = await DatabaseService.instance.getAllWorkDays();
+
+    for (final day in days) {
+      if (day.date.year == today.year &&
+          day.date.month == today.month &&
+          day.date.day == today.day) {
+        return day;
+      }
+    }
+
+    return null;
+  }
+
+  // Mostra un messaggio in base al tipo di registrazione.
+  void _showAlreadyRegisteredMessage(WorkDay existing) {
+    final message = existing.isHoliday
+        ? 'Oggi è già impostato come giorno di ferie!'
+        : 'Oggi è già presente una giornata lavorativa. '
+            'Puoi modificarla dal calendario.';
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: Colors.red,
+      ),
+    );
+  }
+
+  // Ripristina il turno e controlla se oggi è ferie.
   Future<void> _restoreActiveShift() async {
     try {
-      final activeShift = await DatabaseService.instance.getActiveShift();
+      final todayRecord = await _getTodayRecord();
+
+      if (!mounted) return;
+
+      setState(() {
+        _isTodayHoliday =
+            todayRecord != null && todayRecord.isHoliday;
+      });
+
+      final activeShift =
+          await DatabaseService.instance.getActiveShift();
+
       if (!mounted) return;
 
       if (activeShift != null) {
-        final start = DateTime.parse(activeShift['startDateTime'] as String);
-        final breakMinutes = activeShift['breakMinutes'] as int;
+        final start = DateTime.parse(
+          activeShift['startDateTime'] as String,
+        );
+
+        final breakMinutes =
+            activeShift['breakMinutes'] as int;
 
         setState(() {
           _startTime = start;
@@ -63,14 +120,20 @@ class _HomeScreenState extends State<HomeScreen>
         });
 
         _startTimer();
+
         try {
-          await NotificationService.programmaControlliTurno(inizioTurno: start);
+          await NotificationService.programmaControlliTurno(
+            inizioTurno: start,
+          );
         } catch (error) {
           debugPrint('Errore ripristino notifiche: $error');
         }
       } else {
-        final settings = await DatabaseService.instance.getWorkSettings();
+        final settings =
+            await DatabaseService.instance.getWorkSettings();
+
         if (!mounted) return;
+
         setState(() {
           _breakMinutes = settings['breakMinutes'] as int;
         });
@@ -78,29 +141,61 @@ class _HomeScreenState extends State<HomeScreen>
     } catch (error) {
       debugPrint('Errore recupero turno: $error');
     } finally {
-      if (mounted) setState(() => _isLoading = false);
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
     }
   }
 
   void _startTimer() {
     _timer?.cancel();
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) => _updateTimer());
+
+    _timer = Timer.periodic(
+      const Duration(seconds: 1),
+      (_) => _updateTimer(),
+    );
   }
 
   void _updateTimer() {
-    if (_startTime == null || _endTime != null || !mounted) return;
+    if (_startTime == null || _endTime != null || !mounted) {
+      return;
+    }
+
     setState(() {
       _elapsed = DateTime.now().difference(_startTime!);
     });
   }
 
+  // Avvia il turno controllando prima che oggi sia libero.
   Future<void> _startWork() async {
     if (_isWorking || _isSaving || _isLoading) return;
 
     try {
-      final settings = await DatabaseService.instance.getWorkSettings();
-      final breakMinutes = settings['breakMinutes'] as int;
       final start = DateTime.now();
+
+      final alreadyExists =
+          await DatabaseService.instance.hasWorkDayForDate(start);
+
+      if (!mounted) return;
+
+      if (alreadyExists) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Esiste già una registrazione per oggi. '
+              'Non puoi avviare un nuovo turno.',
+            ),
+            backgroundColor: Colors.red,
+          ),
+        );
+
+        return;
+      }
+
+      final settings =
+          await DatabaseService.instance.getWorkSettings();
+
+      final breakMinutes = settings['breakMinutes'] as int;
 
       await DatabaseService.instance.saveActiveShift(
         startTime: start,
@@ -114,20 +209,176 @@ class _HomeScreenState extends State<HomeScreen>
         _endTime = null;
         _elapsed = Duration.zero;
         _breakMinutes = breakMinutes;
+        _isTodayHoliday = false;
       });
 
       _startTimer();
 
       try {
-        await NotificationService.programmaControlliTurno(inizioTurno: start);
+        await NotificationService.programmaControlliTurno(
+          inizioTurno: start,
+        );
       } catch (error) {
         debugPrint('Errore programmazione notifiche: $error');
       }
     } catch (error) {
       if (!mounted) return;
+
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Errore avvio turno: $error')),
+        SnackBar(
+          content: Text(
+            'Errore avvio turno: '
+            '${error.toString().replaceFirst('Bad state: ', '')}',
+          ),
+          backgroundColor: Colors.red,
+        ),
       );
+    }
+  }
+
+  // Imposta oggi come ferie oppure converte una giornata lavorativa.
+  Future<void> _setTodayAsHoliday() async {
+    if (_isWorking ||
+        _isSaving ||
+        _isLoading ||
+        _isSettingHoliday) {
+      return;
+    }
+
+    try {
+      // Primo controllo: verifica la registrazione di oggi.
+      final existing = await _getTodayRecord();
+
+      if (!mounted) return;
+
+      // Se oggi è già ferie, mostra il messaggio.
+      if (existing != null && existing.isHoliday) {
+        setState(() {
+          _isTodayHoliday = true;
+        });
+
+        _showAlreadyRegisteredMessage(existing);
+        return;
+      }
+
+      // Controlla se dobbiamo convertire una giornata lavorativa.
+      final isConvertingWork = existing != null;
+
+      // Chiede conferma all'utente.
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) {
+          return AlertDialog(
+            title: Text(
+              isConvertingWork
+                  ? 'Convertire in ferie?'
+                  : 'Impostare oggi come ferie?',
+            ),
+            content: Text(
+              isConvertingWork
+                  ? 'La giornata lavorativa di oggi verrà convertita '
+                      'in ferie. Gli orari e le ore lavorate registrate '
+                      'verranno azzerati. Vuoi continuare?'
+                  : 'La giornata di oggi verrà registrata come ferie. '
+                      'Non verranno conteggiate ore lavorative.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(dialogContext, false);
+                },
+                child: const Text('Annulla'),
+              ),
+              ElevatedButton(
+                onPressed: () {
+                  Navigator.pop(dialogContext, true);
+                },
+                child: Text(
+                  isConvertingWork
+                      ? 'Conferma conversione'
+                      : 'Conferma ferie',
+                ),
+              ),
+            ],
+          );
+        },
+      );
+
+      if (confirmed != true || !mounted) return;
+
+      setState(() {
+        _isSettingHoliday = true;
+      });
+
+      // Secondo controllo: verifica nuovamente il database.
+      final latestRecord = await _getTodayRecord();
+
+      if (!mounted) return;
+
+      // Se nel frattempo è diventato ferie, non creare duplicati.
+      if (latestRecord != null && latestRecord.isHoliday) {
+        setState(() {
+          _isTodayHoliday = true;
+        });
+
+        _showAlreadyRegisteredMessage(latestRecord);
+        return;
+      }
+
+      if (latestRecord != null) {
+        // Converte la giornata lavorativa esistente in ferie.
+        await DatabaseService.instance.convertWorkDayToHoliday(
+          latestRecord.id!,
+        );
+      } else {
+        // Inserisce una nuova giornata di ferie.
+        final now = DateTime.now();
+
+        final today = DateTime(
+          now.year,
+          now.month,
+          now.day,
+        );
+
+        await DatabaseService.instance.insertHolidayDay(today);
+      }
+
+      if (!mounted) return;
+
+      setState(() {
+        _isTodayHoliday = true;
+        _startTime = null;
+        _endTime = null;
+        _elapsed = Duration.zero;
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            latestRecord != null
+                ? 'Giornata lavorativa convertita in ferie!'
+                : 'Oggi è stato registrato come giorno di ferie!',
+          ),
+          backgroundColor: appGreen,
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Errore durante l’inserimento delle ferie: $error',
+          ),
+          backgroundColor: Colors.red,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSettingHoliday = false;
+        });
+      }
     }
   }
 
@@ -138,7 +389,9 @@ class _HomeScreenState extends State<HomeScreen>
 
   int _calculateWorkedMinutes(Duration elapsed) {
     final rawMinutes = elapsed.inMinutes;
+
     if (rawMinutes <= _breakMinutes) return rawMinutes;
+
     return rawMinutes - _breakMinutes;
   }
 
@@ -149,6 +402,7 @@ class _HomeScreenState extends State<HomeScreen>
     final end = DateTime.now();
 
     _timer?.cancel();
+
     final elapsed = end.difference(start);
 
     setState(() {
@@ -159,6 +413,7 @@ class _HomeScreenState extends State<HomeScreen>
 
     try {
       final workedMinutes = _calculateWorkedMinutes(elapsed);
+
       final workDay = WorkDay(
         date: DateTime(start.year, start.month, start.day),
         startTime: _formatTime(start),
@@ -176,6 +431,7 @@ class _HomeScreenState extends State<HomeScreen>
       }
 
       if (!mounted) return;
+
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Giornata lavorativa salvata!'),
@@ -184,8 +440,11 @@ class _HomeScreenState extends State<HomeScreen>
       );
     } catch (error) {
       if (!mounted) return;
+
       setState(() => _endTime = null);
+
       _startTimer();
+
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Errore durante il salvataggio: $error'),
@@ -193,7 +452,9 @@ class _HomeScreenState extends State<HomeScreen>
         ),
       );
     } finally {
-      if (mounted) setState(() => _isSaving = false);
+      if (mounted) {
+        setState(() => _isSaving = false);
+      }
     }
   }
 
@@ -214,31 +475,40 @@ class _HomeScreenState extends State<HomeScreen>
         '${seconds.toString().padLeft(2, '0')}';
   }
 
-  String get _startFormatted => _startTime == null ? '--:--' : _formatTime(_startTime!);
-  String get _endFormatted => _endTime == null ? '--:--' : _formatTime(_endTime!);
+  String get _startFormatted =>
+      _startTime == null ? '--:--' : _formatTime(_startTime!);
+
+  String get _endFormatted =>
+      _endTime == null ? '--:--' : _formatTime(_endTime!);
 
   Duration get _workedTime {
     if (_isWorking) return _elapsed;
-    return Duration(minutes: _calculateWorkedMinutes(_elapsed));
+
+    return Duration(
+      minutes: _calculateWorkedMinutes(_elapsed),
+    );
   }
 
   String get _formattedWorkedTime {
     final hours = _workedTime.inHours;
     final minutes = _workedTime.inMinutes.remainder(60);
+
     return '${hours}h ${minutes.toString().padLeft(2, '0')}m';
   }
 
   @override
   Widget build(BuildContext context) {
     if (_isLoading) {
-      return const Center(child: CircularProgressIndicator(color: appGreen));
+      return const Center(
+        child: CircularProgressIndicator(color: appGreen),
+      );
     }
 
-    // Colore dinamico estratto dallo sfondo
-    final dynamicColor = BackgroundService.instance.dominantColor;
+    final dynamicColor =
+        BackgroundService.instance.dominantColor;
+
     final isRunning = _isWorking;
-    
-    // Se stai lavorando, il pulsante è rosso. Altrimenti usa il colore dinamico.
+
     final actionColor = isRunning ? Colors.red : dynamicColor;
     final actionText = isRunning ? 'Termina turno' : 'Inizia turno';
     final actionIcon = isRunning ? Icons.stop : Icons.play_arrow;
@@ -274,12 +544,12 @@ class _HomeScreenState extends State<HomeScreen>
 
             const SizedBox(height: 25),
 
-            // CARD PRINCIPALE DEL TIMER (col colore dinamico)
+            // CARD PRINCIPALE DEL TIMER.
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(25),
               decoration: BoxDecoration(
-                color: dynamicColor, // Usa il colore dinamico!
+                color: dynamicColor,
                 borderRadius: BorderRadius.circular(24),
               ),
               child: Column(
@@ -307,11 +577,13 @@ class _HomeScreenState extends State<HomeScreen>
                   const SizedBox(height: 8),
 
                   Text(
-                    _isWorking
-                        ? 'Turno in corso'
-                        : _endTime != null
-                            ? 'Turno terminato'
-                            : 'Nessun turno attivo',
+                    _isTodayHoliday
+                        ? 'Oggi sei in ferie'
+                        : _isWorking
+                            ? 'Turno in corso'
+                            : _endTime != null
+                                ? 'Turno terminato'
+                                : 'Nessun turno attivo',
                     style: const TextStyle(
                       color: Colors.white70,
                       fontSize: 14,
@@ -320,11 +592,14 @@ class _HomeScreenState extends State<HomeScreen>
 
                   const SizedBox(height: 25),
 
-                  // PULSANTE (dimensione originale, con colore dinamico)
+                  // PULSANTE TIMER.
                   SizedBox(
                     width: double.infinity,
                     child: ElevatedButton.icon(
-                      onPressed: _isSaving || _isLoading
+                      onPressed: _isSaving ||
+                              _isLoading ||
+                              _isSettingHoliday ||
+                              _isTodayHoliday
                           ? null
                           : _isWorking
                               ? _stopWork
@@ -337,9 +612,45 @@ class _HomeScreenState extends State<HomeScreen>
                       ),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Colors.white,
-                        foregroundColor: actionColor, // Il testo prende il colore dinamico
+                        foregroundColor: actionColor,
                         padding: const EdgeInsets.symmetric(
                           vertical: 16,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                    ),
+                  ),
+
+                  const SizedBox(height: 12),
+
+                  // PULSANTE FERIE.
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: _isWorking ||
+                              _isSaving ||
+                              _isLoading ||
+                              _isSettingHoliday
+                          ? null
+                          : _setTodayAsHoliday,
+                      icon: const Icon(Icons.beach_access),
+                      label: Text(
+                        _isSettingHoliday
+                            ? 'Controllo ferie...'
+                            : _isTodayHoliday
+                                ? 'Controlla ferie di oggi'
+                                : 'Imposta oggi come ferie',
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        disabledForegroundColor: Colors.white54,
+                        side: const BorderSide(
+                          color: Colors.white70,
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                          vertical: 14,
                         ),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(14),
@@ -362,9 +673,13 @@ class _HomeScreenState extends State<HomeScreen>
                 Expanded(
                   child: SummaryCard(
                     title: 'Entrata',
-                    value: _startFormatted,
-                    subtitle: 'Orario di ingresso',
-                    icon: Icons.login,
+                    value: _isTodayHoliday ? 'Ferie' : _startFormatted,
+                    subtitle: _isTodayHoliday
+                        ? 'Giornata di ferie'
+                        : 'Orario di ingresso',
+                    icon: _isTodayHoliday
+                        ? Icons.beach_access
+                        : Icons.login,
                   ),
                 ),
 
@@ -373,8 +688,10 @@ class _HomeScreenState extends State<HomeScreen>
                 Expanded(
                   child: SummaryCard(
                     title: 'Uscita',
-                    value: _endFormatted,
-                    subtitle: 'Orario di uscita',
+                    value: _isTodayHoliday ? 'Ferie' : _endFormatted,
+                    subtitle: _isTodayHoliday
+                        ? 'Nessuna uscita'
+                        : 'Orario di uscita',
                     icon: Icons.logout,
                   ),
                 ),
@@ -385,11 +702,15 @@ class _HomeScreenState extends State<HomeScreen>
 
             SummaryCard(
               title: 'Ore lavorate',
-              value: _formattedWorkedTime,
-              subtitle: _isWorking
-                  ? 'Tempo trascorso, pausa non ancora sottratta'
-                  : 'Pausa di $_breakMinutes minuti esclusa',
-              icon: Icons.access_time,
+              value: _isTodayHoliday ? 'Ferie' : _formattedWorkedTime,
+              subtitle: _isTodayHoliday
+                  ? 'Nessuna ora lavorativa conteggiata'
+                  : _isWorking
+                      ? 'Tempo trascorso, pausa non ancora sottratta'
+                      : 'Pausa di $_breakMinutes minuti esclusa',
+              icon: _isTodayHoliday
+                  ? Icons.beach_access
+                  : Icons.access_time,
             ),
 
             const SizedBox(height: 25),
@@ -398,11 +719,46 @@ class _HomeScreenState extends State<HomeScreen>
 
             const SizedBox(height: 12),
 
-            if (_startTime == null)
+            if (_isTodayHoliday)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(
+                      Icons.beach_access,
+                      color: appGreen,
+                    ),
+                    SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        'Oggi sei in ferie!',
+                        style: TextStyle(
+                          color: appText,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      'Ferie',
+                      style: TextStyle(
+                        color: appGreen,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else if (_startTime == null)
               const EmptyState(
                 icon: Icons.work_outline,
                 title: 'Nessuna attività',
-                description: 'Le tue giornate lavorative appariranno qui.',
+                description:
+                    'Le tue giornate lavorative appariranno qui.',
               )
             else
               Container(
@@ -415,7 +771,7 @@ class _HomeScreenState extends State<HomeScreen>
                   children: [
                     Icon(
                       Icons.work_outline,
-                      color: dynamicColor, // Icona dinamica
+                      color: dynamicColor,
                     ),
 
                     const SizedBox(width: 12),
@@ -433,7 +789,7 @@ class _HomeScreenState extends State<HomeScreen>
                     Text(
                       _isWorking ? 'In corso' : _formattedWorkedTime,
                       style: TextStyle(
-                        color: dynamicColor, // Testo dinamico
+                        color: dynamicColor,
                         fontWeight: FontWeight.bold,
                       ),
                     ),

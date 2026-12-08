@@ -17,11 +17,20 @@ class BottomNavigation extends StatefulWidget {
 class _BottomNavigationState extends State<BottomNavigation> {
   int _selectedIndex = 0;
 
-  final List<Widget> _screens = const [
-    HomeScreen(),
-    HistoryScreen(),
-    MonthlyScreen(),
-    SettingsScreen(),
+  // Permette alla Home di cambiare sezione.
+  void _selectTab(int index) {
+    if (index < 0 || index >= 4) return;
+
+    setState(() {
+      _selectedIndex = index;
+    });
+  }
+
+  late final List<Widget> _screens = [
+    HomeScreen(onNavigateToTab: _selectTab),
+    const HistoryScreen(),
+    const MonthlyScreen(),
+    const SettingsScreen(),
   ];
 
   @override
@@ -33,11 +42,7 @@ class _BottomNavigationState extends State<BottomNavigation> {
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _selectedIndex,
-        onDestinationSelected: (index) {
-          setState(() {
-            _selectedIndex = index;
-          });
-        },
+        onDestinationSelected: _selectTab,
         backgroundColor: Colors.white,
         indicatorColor: const Color(0xFFE1EEE8),
         destinations: const [

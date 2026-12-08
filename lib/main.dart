@@ -1,4 +1,6 @@
+
 import 'package:flutter/material.dart';
+
 import 'screens/home_screen.dart';
 import 'screens/hystory_screen.dart';
 import 'screens/monthly_screens.dart';
@@ -26,8 +28,9 @@ class WorkTimeApp extends StatelessWidget {
           title: 'WorkTime',
           debugShowCheckedModeBanner: false,
           theme: ThemeData(
-            // Il colore dell'app (icone, slider, testi in grassetto) prende il colore dinamico
-            colorScheme: ColorScheme.fromSeed(seedColor: dynamicColor),
+            colorScheme: ColorScheme.fromSeed(
+              seedColor: dynamicColor,
+            ),
             scaffoldBackgroundColor: appBackground,
             useMaterial3: true,
           ),
@@ -48,8 +51,17 @@ class MainNavigation extends StatefulWidget {
 class _MainNavigationState extends State<MainNavigation> {
   int _currentIndex = 0;
 
-  final List<Widget> _screens = [
-    const HomeScreen(),
+  // Permette di cambiare sezione anche dalla chat.
+  void _selectTab(int index) {
+    if (index < 0 || index >= 4) return;
+
+    setState(() {
+      _currentIndex = index;
+    });
+  }
+
+  late final List<Widget> _screens = [
+    HomeScreen(onNavigateToTab: _selectTab),
     const HistoryScreen(),
     const MonthlyScreen(),
     const SettingsScreen(),
@@ -64,7 +76,6 @@ class _MainNavigationState extends State<MainNavigation> {
         final dynamicColor = BackgroundService.instance.dominantColor;
 
         return Scaffold(
-          // Sfondo classico con velo bianco (esattamente come prima)
           body: Container(
             decoration: BoxDecoration(
               color: appBackground,
@@ -81,16 +92,11 @@ class _MainNavigationState extends State<MainNavigation> {
             ),
             child: _screens[_currentIndex],
           ),
-          
-          // La barra in basso si prende il colore dinamico!
+
           bottomNavigationBar: BottomNavigationBar(
             currentIndex: _currentIndex,
-            onTap: (index) {
-              setState(() {
-                _currentIndex = index;
-              });
-            },
-            backgroundColor: dynamicColor, // Colore dinamico qui
+            onTap: _selectTab,
+            backgroundColor: dynamicColor,
             selectedItemColor: Colors.white,
             unselectedItemColor: Colors.white70,
             type: BottomNavigationBarType.fixed,

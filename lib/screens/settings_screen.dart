@@ -1,3 +1,4 @@
+
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -6,6 +7,7 @@ import '../services/background_service.dart';
 import '../services/profile_services.dart';
 import '../widgets/app_widgets.dart';
 import 'schedule_screen.dart';
+import 'support_center_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -20,11 +22,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _isPickingBackground = false;
   bool _isPickingProfile = false;
 
-  // Impostazioni notifiche
   int _notificationHours = 9;
   bool _isLoadingHours = true;
 
-  // Impostazioni ore giornaliere (per straordinari)
   int _dailyHours = 8;
   bool _isLoadingDailyHours = true;
 
@@ -35,10 +35,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _loadDailyHours();
   }
 
-  // --- Metodi per le notifiche ---
   Future<void> _loadNotificationHours() async {
     final hours = await NotificationSettings.getHours();
     if (!mounted) return;
+
     setState(() {
       _notificationHours = hours;
       _isLoadingHours = false;
@@ -117,10 +117,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _showMessage('Avviso impostato a $result ore');
   }
 
-  // --- Metodi per le ore giornaliere ---
   Future<void> _loadDailyHours() async {
     final hours = await NotificationSettings.getDailyHours();
     if (!mounted) return;
+
     setState(() {
       _dailyHours = hours;
       _isLoadingDailyHours = false;
@@ -129,6 +129,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _showDailyHoursDialog() async {
     int selectedHours = _dailyHours;
+
     final result = await showDialog<int>(
       context: context,
       builder: (dialogContext) {
@@ -161,7 +162,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     },
                   ),
                   const Text(
-                    'Tutto ciò che supera questo limite verrà conteggiato come straordinario.',
+                    'Tutto ciò che supera questo limite verrà '
+                    'conteggiato come straordinario.',
                     textAlign: TextAlign.center,
                     style: TextStyle(fontSize: 12, color: appGrey),
                   ),
@@ -173,7 +175,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   child: const Text('Annulla'),
                 ),
                 FilledButton(
-                  onPressed: () => Navigator.pop(dialogContext, selectedHours),
+                  onPressed: () =>
+                      Navigator.pop(dialogContext, selectedHours),
                   child: const Text('Salva'),
                 ),
               ],
@@ -184,14 +187,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
 
     if (result == null || !mounted) return;
+
     await NotificationSettings.setDailyHours(result);
+
     setState(() {
       _dailyHours = result;
     });
+
     _showMessage('Ore giornaliere impostate a $result ore');
   }
 
-  // --- Metodi per lo sfondo e il profilo ---
   Future<void> _selectBackground() async {
     if (_isPickingBackground) return;
 
@@ -347,8 +352,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   void _showMessage(String message) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
   }
 
   @override
@@ -366,11 +372,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
           const SizedBox(height: 25),
 
-          // PROFILO PERSONALE.
           AnimatedBuilder(
             animation: ProfileService.instance,
             builder: (context, _) {
-              final profileImage = ProfileService.instance.profileImage;
+              final profileImage =
+                  ProfileService.instance.profileImage;
 
               return Container(
                 padding: const EdgeInsets.all(20),
@@ -394,9 +400,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             )
                           : null,
                     ),
-
                     const SizedBox(width: 15),
-
                     const Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -417,10 +421,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ],
                       ),
                     ),
-
                     IconButton(
-                      onPressed:
-                          _isPickingProfile ? null : _selectProfileImage,
+                      onPressed: _isPickingProfile
+                          ? null
+                          : _selectProfileImage,
                       tooltip: 'Modifica foto profilo',
                       icon: _isPickingProfile
                           ? const SizedBox(
@@ -447,7 +451,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           AnimatedBuilder(
             animation: ProfileService.instance,
             builder: (context, _) {
-              final profileImage = ProfileService.instance.profileImage;
+              final profileImage =
+                  ProfileService.instance.profileImage;
 
               if (profileImage == null) {
                 return const SizedBox.shrink();
@@ -471,7 +476,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const SizedBox(height: 18),
 
           const SectionTitle(title: 'Preferenze'),
-
           const SizedBox(height: 10),
 
           _SettingsTile(
@@ -488,7 +492,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             },
           ),
 
-          // NOTIFICHE
           _SettingsTile(
             icon: Icons.notifications_outlined,
             title: 'Notifiche',
@@ -501,17 +504,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 : _showNotificationHoursDialog,
           ),
 
-          // ORE GIORNALIERE (STRAORDINARI)
           _SettingsTile(
             icon: Icons.more_time,
             title: 'Ore giornaliere',
             subtitle: _isLoadingDailyHours
                 ? 'Caricamento...'
                 : 'Straordinari oltre $_dailyHours ore',
-            onTap: _isLoadingDailyHours ? null : _showDailyHoursDialog,
+            onTap:
+                _isLoadingDailyHours ? null : _showDailyHoursDialog,
           ),
 
-          // PERSONALIZZAZIONE DELLO SFONDO.
           Container(
             margin: const EdgeInsets.only(bottom: 12),
             padding: const EdgeInsets.all(17),
@@ -613,7 +615,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           ? null
                           : _removeBackground,
                       icon: const Icon(Icons.restore),
-                      label: const Text('Ripristina sfondo originale'),
+                      label: const Text(
+                        'Ripristina sfondo originale',
+                      ),
                       style: OutlinedButton.styleFrom(
                         foregroundColor: appGreen,
                       ),
@@ -627,7 +631,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const SizedBox(height: 25),
 
           const SectionTitle(title: 'Informazioni'),
-
           const SizedBox(height: 10),
 
           _SettingsTile(
@@ -639,7 +642,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 context: context,
                 applicationName: 'WorkTime',
                 applicationVersion: '1.0.1',
-                applicationLegalese: 'Gestione delle ore lavorative',
+                applicationLegalese:
+                    'Gestione delle ore lavorative',
+              );
+            },
+          ),
+
+          // NUOVO CENTRO ASSISTENZA
+          _SettingsTile(
+            icon: Icons.support_agent,
+            title: 'Centro Assistenza',
+            subtitle: 'Chat, domande frequenti e contatti',
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => const SupportCenterScreen(),
+                ),
               );
             },
           ),
@@ -649,7 +668,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
             title: 'Dati e archivio',
             subtitle: 'Gestione delle registrazioni',
             onTap: () {
-              _showMessage('Archivio locale: funzione da implementare');
+              _showMessage(
+                'Archivio locale',
+              );
             },
           ),
 
@@ -667,9 +688,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 }
 
-// ============================================================
-// _SettingsTile (in fondo al file, FUORI dalla classe State)
-// ============================================================
 class _SettingsTile extends StatelessWidget {
   final IconData icon;
   final String title;
@@ -710,7 +728,10 @@ class _SettingsTile extends StatelessWidget {
             subtitle,
             style: const TextStyle(color: appGrey, fontSize: 12),
           ),
-          trailing: const Icon(Icons.chevron_right, color: appGrey),
+          trailing: const Icon(
+            Icons.chevron_right,
+            color: appGrey,
+          ),
         ),
       ),
     );

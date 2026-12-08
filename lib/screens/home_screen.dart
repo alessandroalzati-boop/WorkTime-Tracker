@@ -2,7 +2,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-
+import 'assistant_chat_screen.dart';
 import '../models/work_day.dart';
 import '../services/background_service.dart';
 import '../services/database_services.dart';
@@ -11,7 +11,12 @@ import '../widgets/app_widgets.dart';
 import '../widgets/summary_card.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  final ValueChanged<int> onNavigateToTab;
+
+  const HomeScreen({
+    super.key,
+    required this.onNavigateToTab,
+  });
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -34,6 +39,18 @@ class _HomeScreenState extends State<HomeScreen>
   bool _isTodayHoliday = false;
 
   bool get _isWorking => _startTime != null && _endTime == null;
+
+  // Apre la schermata di WorkTime Assistant.
+  void _openAssistant() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => AssistantChatScreen(
+          onNavigateToTab: widget.onNavigateToTab,
+        ),
+      ),
+    );
+  }
 
   @override
   void initState() {
@@ -729,6 +746,100 @@ class _HomeScreenState extends State<HomeScreen>
               icon: _isTodayHoliday
                   ? Icons.beach_access
                   : Icons.access_time,
+            ),
+
+            // RIQUADRO WORKTIME ASSISTANT
+            const SizedBox(height: 25),
+
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(
+                  color: dynamicColor.withAlpha(70),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: dynamicColor.withAlpha(25),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Icon(
+                          Icons.smart_toy_outlined,
+                          color: dynamicColor,
+                          size: 28,
+                        ),
+                      ),
+
+                      const SizedBox(width: 12),
+
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'WorkTime Assistant',
+                              style: TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.bold,
+                                color: appText,
+                              ),
+                            ),
+                            SizedBox(height: 3),
+                            Text(
+                              'Il tuo assistente personale',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: appGrey,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+
+                  const SizedBox(height: 15),
+
+                  const Text(
+                    'Hai bisogno di aiuto con WorkTime? '
+                    'Chiedimi qualcosa!',
+                    style: TextStyle(
+                      color: appGrey,
+                      fontSize: 14,
+                    ),
+                  ),
+
+                  const SizedBox(height: 15),
+
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      onPressed: _openAssistant,
+                      icon: const Icon(Icons.chat_outlined),
+                      label: const Text('Apri assistente'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: dynamicColor,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(
+                          vertical: 14,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
 
             const SizedBox(height: 25),

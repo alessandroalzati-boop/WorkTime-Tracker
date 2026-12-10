@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../models/work_day.dart';
 import '../services/database_services.dart';
+import '../services/comments_service.dart';
 import '../widgets/app_widgets.dart';
 import '../widgets/summary_card.dart';
 
@@ -20,6 +21,8 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
 
   List<WorkDay> _allDays = [];
 
+  Map<String, String> _comments = {};
+
   Timer? _refreshTimer;
 
   bool _isLoading = true;
@@ -28,8 +31,18 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
   final Set<int> _expandedWeeks = {};
 
   final List<String> _monthNames = [
-    'Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno',
-    'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre',
+    'Gennaio',
+    'Febbraio',
+    'Marzo',
+    'Aprile',
+    'Maggio',
+    'Giugno',
+    'Luglio',
+    'Agosto',
+    'Settembre',
+    'Ottobre',
+    'Novembre',
+    'Dicembre',
   ];
 
   @override
@@ -53,11 +66,13 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
   Future<void> _loadDays() async {
     try {
       final days = await DatabaseService.instance.getAllWorkDays();
+      final comments = await CommentsService.instance.getAllComments();
 
       if (!mounted) return;
 
       setState(() {
         _allDays = days;
+        _comments = comments;
         _error = null;
         _isLoading = false;
       });
@@ -102,7 +117,9 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
         continue;
       }
 
-      final key = '${day.date.year}-${day.date.month}-${day.date.day}';
+      final key =
+          '${day.date.year}-${day.date.month}-${day.date.day}';
+
       final existing = aggregated[key];
 
       if (existing == null || day.isHoliday) {
@@ -130,6 +147,7 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
 
   int get _averageMinutes {
     if (_totalDays == 0) return 0;
+
     return (_totalMinutes / _totalDays).round();
   }
 
@@ -155,11 +173,15 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
     );
 
     DateTime currentMonday = _mondayOfWeek(firstDay);
+
     final List<DateTime> mondays = [];
 
     while (!currentMonday.isAfter(lastDay)) {
       mondays.add(currentMonday);
-      currentMonday = currentMonday.add(const Duration(days: 7));
+
+      currentMonday = currentMonday.add(
+        const Duration(days: 7),
+      );
     }
 
     return mondays;
@@ -202,7 +224,12 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
         ),
       );
 
-      result.add(_DayWithShift(date: day, shift: existing));
+      result.add(
+        _DayWithShift(
+          date: day,
+          shift: existing,
+        ),
+      );
     }
 
     return result;
@@ -212,12 +239,19 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
     final hours = minutes ~/ 60;
     final remainingMinutes = minutes % 60;
 
-    return '${hours}h ${remainingMinutes.toString().padLeft(2, '0')}m';
+    return '${hours}h '
+        '${remainingMinutes.toString().padLeft(2, '0')}m';
   }
 
   String _formatDate(DateTime date) {
     final weekDays = [
-      'Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom',
+      'Lun',
+      'Mar',
+      'Mer',
+      'Gio',
+      'Ven',
+      'Sab',
+      'Dom',
     ];
 
     return '${weekDays[date.weekday - 1]} ${date.day}';
@@ -246,7 +280,10 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
     });
   }
 
-  TimeOfDay _parseTime(String value, {TimeOfDay? fallback}) {
+  TimeOfDay _parseTime(
+    String value, {
+    TimeOfDay? fallback,
+  }) {
     final parts = value.split(':');
 
     if (parts.length != 2) {
@@ -256,13 +293,19 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
     final hour = int.tryParse(parts[0]);
     final minute = int.tryParse(parts[1]);
 
-    if (hour == null || minute == null ||
-        hour < 0 || hour > 23 ||
-        minute < 0 || minute > 59) {
+    if (hour == null ||
+        minute == null ||
+        hour < 0 ||
+        hour > 23 ||
+        minute < 0 ||
+        minute > 59) {
       return fallback ?? const TimeOfDay(hour: 9, minute: 0);
     }
 
-    return TimeOfDay(hour: hour, minute: minute);
+    return TimeOfDay(
+      hour: hour,
+      minute: minute,
+    );
   }
 
   String _timeToString(TimeOfDay time) {
@@ -270,128 +313,256 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
         '${time.minute.toString().padLeft(2, '0')}';
   }
 
-  
-Future<void> _manageDay(_DayWithShift item) async {
-  final day = item.shift;
+  // Aggiunge o modifica un commento.
+  // Il controller viene gestito dal dialogo dedicato.
+  Future<void> _editComment(WorkDay day) async {
+    if (day.id == null || day.isHoliday || day.isInProgress) {
+      return;
+    }
 
-  if (day.isInProgress) {
-    _showMessage(
-      'Non puoi modificare una giornata mentre il timer è attivo.',
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => _CommentDialog(
+        dateLabel: _dateToString(day.date),
+        initialComment: _comments[day.id.toString()] ?? '',
+      ),
     );
-    return;
+
+    if (!mounted || result == null) return;
+
+    try {
+      await CommentsService.instance.saveComment(
+        day.id!,
+        result,
+      );
+
+      await _loadDays();
+
+      if (!mounted) return;
+
+      _showMessage('Commento salvato!');
+    } catch (error) {
+      if (!mounted) return;
+
+      _showMessage(
+        'Errore nel salvataggio del commento: $error',
+        error: true,
+      );
+    }
   }
 
-  final hasRecord = day.id != null;
+  // Elimina una giornata di lavoro o di ferie.
+  Future<void> _deleteDay(WorkDay day) async {
+    if (day.id == null || day.isInProgress) return;
 
-  String? action;
-
-  if (!hasRecord) {
-    action = await showDialog<String>(
+    final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text(_dateToString(item.date)),
-        content: const Text(
-          'Cosa vuoi registrare per questa giornata?',
+        title: const Text('Eliminare la giornata?'),
+        content: Text(
+          'Vuoi eliminare la registrazione del '
+          '${_dateToString(day.date)}?\n\n'
+          'La giornata non verrà più conteggiata '
+          'come lavoro o ferie.',
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
+            onPressed: () {
+              Navigator.pop(dialogContext, false);
+            },
             child: const Text('Annulla'),
           ),
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, 'holiday'),
-            child: const Text('Ferie'),
-          ),
           FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, 'work'),
-            child: const Text('Lavoro'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, 'range'),
-            child: const Text('Ferie per intervallo'),
+            style: FilledButton.styleFrom(
+              foregroundColor: Colors.red,
+            ),
+            onPressed: () {
+              Navigator.pop(dialogContext, true);
+            },
+            child: const Text('Elimina'),
           ),
         ],
       ),
     );
-  } else if (day.isHoliday) {
-    action = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(_dateToString(item.date)),
-        content: const Text(
-          'Questa giornata è registrata come ferie.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Annulla'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, 'range'),
-            child: const Text('Ferie per intervallo'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, 'work'),
-            child: const Text('Converti in lavoro'),
-          ),
-        ],
-      ),
-    );
-  } else {
-    action = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(_dateToString(item.date)),
-        content: const Text(
-          'Questa giornata è registrata come lavoro.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Annulla'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, 'holiday'),
-            child: const Text('Converti in ferie'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, 'range'),
-            child: const Text('Ferie per intervallo'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, 'edit'),
-            child: const Text('Modifica lavoro'),
-          ),
-        ],
-      ),
-    );
+
+    if (confirmed != true || !mounted) return;
+
+    try {
+      await DatabaseService.instance.deleteWorkDay(day.id!);
+
+      await CommentsService.instance.deleteComment(day.id!);
+
+      await _loadDays();
+
+      if (!mounted) return;
+
+      _showMessage('Giornata eliminata.');
+    } catch (error) {
+      if (!mounted) return;
+
+      _showMessage(
+        'Errore durante l\'eliminazione: $error',
+        error: true,
+      );
+    }
   }
 
-  if (!mounted || action == null) return;
+  Future<void> _manageDay(_DayWithShift item) async {
+    final day = item.shift;
 
-  if (action == 'work' || action == 'edit') {
-    await _showWorkEditor(
-      initialDate: item.date,
+    if (day.isInProgress) {
+      _showMessage(
+        'Non puoi modificare una giornata mentre il timer è attivo.',
+      );
+      return;
+    }
 
-      // Se è una conversione da ferie a lavoro,
-      // passiamo la registrazione già esistente.
-      existing: (action == 'edit' || day.isHoliday)
-          ? day
-          : null,
-    );
-  } else if (action == 'holiday') {
-    await _saveHoliday(day);
-  } else if (action == 'range') {
-    await _showHolidayRange();
+    final hasRecord = day.id != null;
+
+    String? action;
+
+    if (!hasRecord) {
+      action = await showDialog<String>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(_dateToString(item.date)),
+          content: const Text(
+            'Cosa vuoi registrare per questa giornata?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Annulla'),
+            ),
+            TextButton(
+              onPressed: () {
+                Navigator.pop(dialogContext, 'holiday');
+              },
+              child: const Text('Ferie'),
+            ),
+            FilledButton(
+              onPressed: () {
+                Navigator.pop(dialogContext, 'work');
+              },
+              child: const Text('Lavoro'),
+            ),
+            TextButton(
+              onPressed: () {
+                Navigator.pop(dialogContext, 'range');
+              },
+              child: const Text('Ferie per intervallo'),
+            ),
+          ],
+        ),
+      );
+    } else if (day.isHoliday) {
+      action = await showDialog<String>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(_dateToString(item.date)),
+          content: const Text(
+            'Questa giornata è registrata come ferie.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Annulla'),
+            ),
+            TextButton(
+              onPressed: () {
+                Navigator.pop(dialogContext, 'range');
+              },
+              child: const Text('Ferie per intervallo'),
+            ),
+            TextButton(
+              onPressed: () {
+                Navigator.pop(dialogContext, 'delete');
+              },
+              child: const Text('Elimina giornata'),
+            ),
+            FilledButton(
+              onPressed: () {
+                Navigator.pop(dialogContext, 'work');
+              },
+              child: const Text('Converti in lavoro'),
+            ),
+          ],
+        ),
+      );
+    } else {
+      action = await showDialog<String>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(_dateToString(item.date)),
+          content: const Text(
+            'Questa giornata è registrata come lavoro.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Annulla'),
+            ),
+            TextButton(
+              onPressed: () {
+                Navigator.pop(dialogContext, 'holiday');
+              },
+              child: const Text('Converti in ferie'),
+            ),
+            TextButton(
+              onPressed: () {
+                Navigator.pop(dialogContext, 'range');
+              },
+              child: const Text('Ferie per intervallo'),
+            ),
+            TextButton(
+              onPressed: () {
+                Navigator.pop(dialogContext, 'comment');
+              },
+              child: const Text('Commento'),
+            ),
+            TextButton(
+              onPressed: () {
+                Navigator.pop(dialogContext, 'delete');
+              },
+              child: const Text('Elimina giornata'),
+            ),
+            FilledButton(
+              onPressed: () {
+                Navigator.pop(dialogContext, 'edit');
+              },
+              child: const Text('Modifica lavoro'),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (!mounted || action == null) return;
+
+    if (action == 'work' || action == 'edit') {
+      await _showWorkEditor(
+        initialDate: item.date,
+        existing: (action == 'edit' || day.isHoliday)
+            ? day
+            : null,
+      );
+    } else if (action == 'holiday') {
+      await _saveHoliday(day);
+    } else if (action == 'range') {
+      await _showHolidayRange();
+    } else if (action == 'comment') {
+      await _editComment(day);
+    } else if (action == 'delete') {
+      await _deleteDay(day);
+    }
   }
-}
-
 
   Future<void> _showWorkEditor({
     required DateTime initialDate,
     WorkDay? existing,
   }) async {
-    final settings = await DatabaseService.instance.getWorkSettings();
+    final settings =
+        await DatabaseService.instance.getWorkSettings();
 
     if (!mounted) return;
 
@@ -409,17 +580,26 @@ Future<void> _manageDay(_DayWithShift item) async {
       existing?.date.day ?? initialDate.day,
     );
 
-    TimeOfDay entryTime = existing == null || existing.isHoliday
-        ? defaultEntry
-        : _parseTime(existing.startTime, fallback: defaultEntry);
+    TimeOfDay entryTime =
+        existing == null || existing.isHoliday
+            ? defaultEntry
+            : _parseTime(
+                existing.startTime,
+                fallback: defaultEntry,
+              );
 
-    TimeOfDay exitTime = existing == null || existing.isHoliday
-        ? defaultExit
-        : _parseTime(existing.endTime, fallback: defaultExit);
+    TimeOfDay exitTime =
+        existing == null || existing.isHoliday
+            ? defaultExit
+            : _parseTime(
+                existing.endTime,
+                fallback: defaultExit,
+              );
 
-    int breakMinutes = existing == null || existing.isHoliday
-        ? settings['breakMinutes'] as int? ?? 60
-        : existing.breakMinutes;
+    int breakMinutes =
+        existing == null || existing.isHoliday
+            ? settings['breakMinutes'] as int? ?? 60
+            : existing.breakMinutes;
 
     final breakController = TextEditingController(
       text: breakMinutes.toString(),
@@ -506,7 +686,9 @@ Future<void> _manageDay(_DayWithShift item) async {
                   children: [
                     const Text(
                       'Data',
-                      style: TextStyle(fontWeight: FontWeight.bold),
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                     const SizedBox(height: 6),
                     OutlinedButton.icon(
@@ -517,7 +699,9 @@ Future<void> _manageDay(_DayWithShift item) async {
                     const SizedBox(height: 16),
                     const Text(
                       'Entrata',
-                      style: TextStyle(fontWeight: FontWeight.bold),
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                     const SizedBox(height: 6),
                     OutlinedButton.icon(
@@ -528,7 +712,9 @@ Future<void> _manageDay(_DayWithShift item) async {
                     const SizedBox(height: 12),
                     const Text(
                       'Uscita',
-                      style: TextStyle(fontWeight: FontWeight.bold),
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                     const SizedBox(height: 6),
                     OutlinedButton.icon(
@@ -539,7 +725,9 @@ Future<void> _manageDay(_DayWithShift item) async {
                     const SizedBox(height: 16),
                     const Text(
                       'Pausa in minuti',
-                      style: TextStyle(fontWeight: FontWeight.bold),
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                     const SizedBox(height: 6),
                     TextField(
@@ -556,8 +744,9 @@ Future<void> _manageDay(_DayWithShift item) async {
                     ),
                     const SizedBox(height: 8),
                     const Text(
-                      'La pausa iniziale viene presa dalle Impostazioni. '
-                      'Puoi modificarla anche per questa giornata.',
+                      'La pausa iniziale viene presa dalle '
+                      'Impostazioni. Puoi modificarla anche '
+                      'per questa giornata.',
                       style: TextStyle(
                         fontSize: 12,
                         color: appGrey,
@@ -578,7 +767,9 @@ Future<void> _manageDay(_DayWithShift item) async {
               ),
               actions: [
                 TextButton(
-                  onPressed: () => Navigator.pop(dialogContext, false),
+                  onPressed: () {
+                    Navigator.pop(dialogContext, false);
+                  },
                   child: const Text('Annulla'),
                 ),
                 FilledButton(
@@ -654,6 +845,7 @@ Future<void> _manageDay(_DayWithShift item) async {
       },
     );
 
+    // Il controller viene eliminato dopo la chiusura del dialogo.
     breakController.dispose();
 
     if (result == true) {
@@ -667,12 +859,19 @@ Future<void> _manageDay(_DayWithShift item) async {
       if (day.id == null) {
         await DatabaseService.instance.insertHolidayDay(day.date);
       } else {
-        await DatabaseService.instance.convertWorkDayToHoliday(day.id!);
+        await DatabaseService.instance.convertWorkDayToHoliday(
+          day.id!,
+        );
       }
 
       await _loadDays();
+
+      if (!mounted) return;
+
       _showMessage('Giornata registrata come ferie!');
     } catch (error) {
+      if (!mounted) return;
+
       _showMessage(
         error.toString().replaceFirst('Bad state: ', ''),
         error: true,
@@ -680,13 +879,12 @@ Future<void> _manageDay(_DayWithShift item) async {
     }
   }
 
-  // Ora chiede separatamente la data di partenza e quella di fine.
   Future<void> _showHolidayRange() async {
     final today = DateTime.now();
+
     DateTime? pickedStartDate;
     DateTime? pickedEndDate;
 
-    // Prima scelta: giorno di partenza.
     pickedStartDate = await showDatePicker(
       context: context,
       initialDate: today,
@@ -699,7 +897,6 @@ Future<void> _manageDay(_DayWithShift item) async {
 
     if (pickedStartDate == null || !mounted) return;
 
-    // Seconda scelta: giorno di fine.
     pickedEndDate = await showDatePicker(
       context: context,
       initialDate: pickedStartDate,
@@ -712,7 +909,6 @@ Future<void> _manageDay(_DayWithShift item) async {
 
     if (pickedEndDate == null || !mounted) return;
 
-    // Conferma finale dell'intervallo.
     final confirm = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -721,15 +917,20 @@ Future<void> _manageDay(_DayWithShift item) async {
           'Vuoi registrare ferie dal '
           '${_dateToString(pickedStartDate!)} '
           'al ${_dateToString(pickedEndDate!)}?\n\n'
-          'Saranno inclusi tutti i giorni, anche sabati e domeniche.',
+          'Saranno inclusi tutti i giorni, '
+          'anche sabati e domeniche.',
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
+            onPressed: () {
+              Navigator.pop(dialogContext, false);
+            },
             child: const Text('Annulla'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
+            onPressed: () {
+              Navigator.pop(dialogContext, true);
+            },
             child: const Text('Conferma'),
           ),
         ],
@@ -739,17 +940,22 @@ Future<void> _manageDay(_DayWithShift item) async {
     if (confirm != true || !mounted) return;
 
     try {
-      final inserted = await DatabaseService.instance.insertHolidayRange(
+      final inserted =
+          await DatabaseService.instance.insertHolidayRange(
         startDate: pickedStartDate,
         endDate: pickedEndDate,
       );
 
       await _loadDays();
 
+      if (!mounted) return;
+
       _showMessage(
         'Registrate $inserted giornate di ferie!',
       );
     } catch (error) {
+      if (!mounted) return;
+
       _showMessage(
         error.toString().replaceFirst('Bad state: ', ''),
         error: true,
@@ -778,7 +984,9 @@ Future<void> _manageDay(_DayWithShift item) async {
                 color: Colors.red,
               ),
               const SizedBox(height: 12),
-              const Text('Errore nel caricamento del riepilogo'),
+              const Text(
+                'Errore nel caricamento del riepilogo',
+              ),
               const SizedBox(height: 12),
               FilledButton(
                 onPressed: () {
@@ -904,7 +1112,9 @@ Future<void> _manageDay(_DayWithShift item) async {
 
             const SizedBox(height: 28),
 
-            const SectionTitle(title: 'Andamento settimanale'),
+            const SectionTitle(
+              title: 'Andamento settimanale',
+            ),
 
             const SizedBox(height: 15),
 
@@ -915,7 +1125,8 @@ Future<void> _manageDay(_DayWithShift item) async {
 
               final minutes = weekDays.fold<int>(
                 0,
-                (total, item) => total +
+                (total, item) =>
+                    total +
                     (item.shift.isHoliday
                         ? 0
                         : item.shift.workedMinutes),
@@ -923,7 +1134,8 @@ Future<void> _manageDay(_DayWithShift item) async {
 
               final overtimeMinutes = weekDays.fold<int>(
                 0,
-                (total, item) => total +
+                (total, item) =>
+                    total +
                     (item.shift.isHoliday
                         ? 0
                         : item.shift.overtimeMinutes),
@@ -933,9 +1145,12 @@ Future<void> _manageDay(_DayWithShift item) async {
                   .where((item) => item.shift.isHoliday)
                   .length;
 
-              final progress = (minutes / 2400).clamp(0.0, 1.0);
+              final progress =
+                  (minutes / 2400).clamp(0.0, 1.0);
 
-              final key = monday.millisecondsSinceEpoch ~/ 1000;
+              final key =
+                  monday.millisecondsSinceEpoch ~/ 1000;
+
               final isExpanded = _expandedWeeks.contains(key);
 
               final firstDayOfMonth = DateTime(
@@ -951,9 +1166,13 @@ Future<void> _manageDay(_DayWithShift item) async {
               );
 
               final startDay =
-                  monday.isBefore(firstDayOfMonth) ? 1 : monday.day;
+                  monday.isBefore(firstDayOfMonth)
+                      ? 1
+                      : monday.day;
 
-              final sunday = monday.add(const Duration(days: 6));
+              final sunday = monday.add(
+                const Duration(days: 6),
+              );
 
               final endDay =
                   sunday.isAfter(lastDayOfMonth)
@@ -976,7 +1195,8 @@ Future<void> _manageDay(_DayWithShift item) async {
                           horizontal: 4,
                         ),
                         child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                          crossAxisAlignment:
+                              CrossAxisAlignment.start,
                           children: [
                             Row(
                               mainAxisAlignment:
@@ -998,7 +1218,8 @@ Future<void> _manageDay(_DayWithShift item) async {
                                           'Settimana ${index + 1} ($range)',
                                           style: const TextStyle(
                                             color: appText,
-                                            fontWeight: FontWeight.w500,
+                                            fontWeight:
+                                                FontWeight.w500,
                                           ),
                                         ),
                                       ),
@@ -1018,7 +1239,8 @@ Future<void> _manageDay(_DayWithShift item) async {
                             if (overtimeMinutes > 0) ...[
                               const SizedBox(height: 5),
                               Padding(
-                                padding: const EdgeInsets.only(left: 30),
+                                padding:
+                                    const EdgeInsets.only(left: 30),
                                 child: Text(
                                   'Straordinari: '
                                   '${_formatDuration(overtimeMinutes)}',
@@ -1034,7 +1256,8 @@ Future<void> _manageDay(_DayWithShift item) async {
                             if (holidayCount > 0) ...[
                               const SizedBox(height: 5),
                               Padding(
-                                padding: const EdgeInsets.only(left: 30),
+                                padding:
+                                    const EdgeInsets.only(left: 30),
                                 child: Text(
                                   'Ferie: $holidayCount',
                                   style: const TextStyle(
@@ -1049,7 +1272,8 @@ Future<void> _manageDay(_DayWithShift item) async {
                             const SizedBox(height: 9),
 
                             ClipRRect(
-                              borderRadius: BorderRadius.circular(20),
+                              borderRadius:
+                                  BorderRadius.circular(20),
                               child: LinearProgressIndicator(
                                 value: progress,
                                 minHeight: 10,
@@ -1073,7 +1297,8 @@ Future<void> _manageDay(_DayWithShift item) async {
                         padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
                           color: const Color(0xFFF5F7F6),
-                          borderRadius: BorderRadius.circular(14),
+                          borderRadius:
+                              BorderRadius.circular(14),
                         ),
                         child: Column(
                           children: weekDays.map((item) {
@@ -1081,17 +1306,24 @@ Future<void> _manageDay(_DayWithShift item) async {
                             final shift = item.shift;
 
                             final hasRecord = shift.id != null;
+
                             final hasWork = hasRecord &&
                                 !shift.isHoliday &&
                                 shift.workedMinutes > 0;
 
                             final isHoliday = shift.isHoliday;
 
+                            final comment = hasRecord
+                                ? _comments[shift.id.toString()]
+                                : null;
+
                             return InkWell(
                               onTap: () => _manageDay(item),
-                              borderRadius: BorderRadius.circular(10),
+                              borderRadius:
+                                  BorderRadius.circular(10),
                               child: Padding(
-                                padding: const EdgeInsets.symmetric(
+                                padding:
+                                    const EdgeInsets.symmetric(
                                   vertical: 10,
                                   horizontal: 4,
                                 ),
@@ -1105,7 +1337,8 @@ Future<void> _manageDay(_DayWithShift item) async {
                                         _formatDate(day),
                                         style: const TextStyle(
                                           color: appText,
-                                          fontWeight: FontWeight.w500,
+                                          fontWeight:
+                                              FontWeight.w500,
                                         ),
                                       ),
                                     ),
@@ -1117,17 +1350,42 @@ Future<void> _manageDay(_DayWithShift item) async {
                                               style: TextStyle(
                                                 color: Colors.teal,
                                                 fontSize: 13,
-                                                fontWeight: FontWeight.bold,
+                                                fontWeight:
+                                                    FontWeight.bold,
                                               ),
                                             )
                                           : hasWork
-                                              ? Text(
-                                                  '${shift.startTime} - '
-                                                  '${shift.endTime}',
-                                                  style: const TextStyle(
-                                                    color: appText,
-                                                    fontSize: 13,
-                                                  ),
+                                              ? Column(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.start,
+                                                  children: [
+                                                    Text(
+                                                      '${shift.startTime} - '
+                                                      '${shift.endTime}',
+                                                      style:
+                                                          const TextStyle(
+                                                        color: appText,
+                                                        fontSize: 13,
+                                                      ),
+                                                    ),
+                                                    if (comment != null &&
+                                                        comment.isNotEmpty) ...[
+                                                      const SizedBox(height: 3),
+                                                      Text(
+                                                        comment,
+                                                        maxLines: 2,
+                                                        overflow:
+                                                            TextOverflow.ellipsis,
+                                                        style:
+                                                            const TextStyle(
+                                                          color: appGrey,
+                                                          fontSize: 11,
+                                                          fontStyle:
+                                                              FontStyle.italic,
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ],
                                                 )
                                               : const Text(
                                                   'Aggiungi giornata',
@@ -1149,7 +1407,8 @@ Future<void> _manageDay(_DayWithShift item) async {
                                             ),
                                             style: const TextStyle(
                                               color: appGreen,
-                                              fontWeight: FontWeight.bold,
+                                              fontWeight:
+                                                  FontWeight.bold,
                                             ),
                                           )
                                         else if (isHoliday)
@@ -1173,7 +1432,8 @@ Future<void> _manageDay(_DayWithShift item) async {
                                             style: const TextStyle(
                                               color: Colors.deepOrange,
                                               fontSize: 11,
-                                              fontWeight: FontWeight.bold,
+                                              fontWeight:
+                                                  FontWeight.bold,
                                             ),
                                           ),
                                       ],
@@ -1188,7 +1448,8 @@ Future<void> _manageDay(_DayWithShift item) async {
                       crossFadeState: isExpanded
                           ? CrossFadeState.showSecond
                           : CrossFadeState.showFirst,
-                      duration: const Duration(milliseconds: 250),
+                      duration:
+                          const Duration(milliseconds: 250),
                     ),
                   ],
                 ),
@@ -1205,13 +1466,17 @@ Future<void> _manageDay(_DayWithShift item) async {
               ),
               child: const Row(
                 children: [
-                  Icon(Icons.info_outline, color: appGreen),
+                  Icon(
+                    Icons.info_outline,
+                    color: appGreen,
+                  ),
                   SizedBox(width: 12),
                   Expanded(
                     child: Text(
                       'Tocca una settimana per vedere i giorni. '
                       'Tocca un giorno per aggiungere o modificare '
-                      'il lavoro oppure registrare le ferie. '
+                      'il lavoro, registrare le ferie, aggiungere '
+                      'un commento oppure eliminare una registrazione. '
                       'Gli straordinari sono indicati in arancione.',
                       style: TextStyle(
                         color: appText,
@@ -1237,4 +1502,69 @@ class _DayWithShift {
     required this.date,
     required this.shift,
   });
+}
+
+// Dialogo dedicato ai commenti.
+// Il controller viene creato e distrutto insieme al dialogo.
+class _CommentDialog extends StatefulWidget {
+  final String dateLabel;
+  final String initialComment;
+
+  const _CommentDialog({
+    required this.dateLabel,
+    required this.initialComment,
+  });
+
+  @override
+  State<_CommentDialog> createState() => _CommentDialogState();
+}
+
+class _CommentDialogState extends State<_CommentDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+
+    _controller = TextEditingController(
+      text: widget.initialComment,
+    );
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text('Commento del ${widget.dateLabel}'),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        maxLines: 4,
+        maxLength: 500,
+        decoration: const InputDecoration(
+          hintText: 'Scrivi una nota su questa giornata...',
+          border: OutlineInputBorder(),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () {
+            Navigator.pop(context);
+          },
+          child: const Text('Annulla'),
+        ),
+        FilledButton(
+          onPressed: () {
+            Navigator.pop(context, _controller.text);
+          },
+          child: const Text('Salva'),
+        ),
+      ],
+    );
+  }
 }

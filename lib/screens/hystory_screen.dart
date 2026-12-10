@@ -1,3 +1,4 @@
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -16,11 +17,9 @@ class HistoryScreen extends StatefulWidget {
 
 class _HistoryScreenState extends State<HistoryScreen> {
   List<WorkDay> _days = [];
-
-  Timer? _refreshTimer;
-
   bool _isLoading = true;
-  String? _error;
+
+  Timer? _timer;
 
   @override
   void initState() {
@@ -28,8 +27,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
     _loadDays();
 
-    // Aggiorna lo storico ogni secondo.
-    _refreshTimer = Timer.periodic(
+    // Aggiorna la cronologia periodicamente.
+    _timer = Timer.periodic(
       const Duration(seconds: 1),
       (_) => _loadDays(),
     );
@@ -37,11 +36,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
   @override
   void dispose() {
-    _refreshTimer?.cancel();
+    _timer?.cancel();
     super.dispose();
   }
 
-  // Recupera le giornate dal database.
+  // Carica tutte le giornate dal database.
   Future<void> _loadDays() async {
     try {
       final days = await DatabaseService.instance.getAllWorkDays();
@@ -50,223 +49,154 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
       setState(() {
         _days = days;
-        _error = null;
         _isLoading = false;
       });
     } catch (error) {
       if (!mounted) return;
 
       setState(() {
-        _error = error.toString();
         _isLoading = false;
       });
     }
   }
 
-  Future<void> _refreshDays() async {
-    await _loadDays();
-  }
-
+  // Elimina una giornata lavorativa.
   Future<void> _deleteDay(WorkDay day) async {
-    if (day.id == null || day.isInProgress) return;
+    if (day.id == null) return;
 
     final confirm = await showDialog<bool>(
       context: context,
-      builder: (context) {
-        return AlertDialog(
-          title: const Text('Eliminare la giornata?'),
-          content: Text(
-            'Vuoi eliminare la giornata del ${day.formattedDate}?',
+      builder: (context) => AlertDialog(
+        title: const Text('Eliminare la giornata?'),
+        content: const Text(
+          'Vuoi davvero eliminare questa giornata dalla cronologia?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Annulla'),
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Annulla'),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text(
+              'Elimina',
+              style: TextStyle(color: Colors.red),
             ),
-            FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: Colors.red,
-              ),
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Elimina'),
-            ),
-          ],
-        );
-      },
+          ),
+        ],
+      ),
     );
 
     if (confirm != true) return;
 
-    await DatabaseService.instance.deleteWorkDay(day.id!);
+    try {
+      await DatabaseService.instance.deleteWorkDay(day.id!);
 
-    if (!mounted) return;
+      if (!mounted) return;
 
-    await _loadDays();
+      await _loadDays();
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Giornata eliminata correttamente'),
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Giornata eliminata'),
+          backgroundColor: appGreen,
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Errore durante l’eliminazione: $error'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
+  }
+
+  // Apre la schermata separata con i dettagli della giornata.
+  Future<void> _openDetails(WorkDay day) async {
+    if (day.isInProgress) return;
+
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => WorkDetailsScreen(day: day),
       ),
     );
+
+    if (mounted) {
+      await _loadDays();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_isLoading) {
-      return const Center(
-        child: CircularProgressIndicator(color: appGreen),
-      );
-    }
-
-    if (_error != null) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(
-                Icons.error_outline,
-                size: 45,
-                color: Colors.red,
-              ),
-              const SizedBox(height: 12),
-              const Text('Errore nel caricamento dello storico'),
-              const SizedBox(height: 12),
-              FilledButton(
-                onPressed: () {
-                  setState(() {
-                    _isLoading = true;
-                  });
-                  _loadDays();
-                },
-                child: const Text('Riprova'),
-              ),
-            ],
+    return Scaffold(
+      backgroundColor: appBackground,
+      appBar: AppBar(
+        backgroundColor: appBackground,
+        title: const Text(
+          'Cronologia',
+          style: TextStyle(
+            fontWeight: FontWeight.bold,
+            color: appText,
           ),
         ),
-      );
-    }
-
-    final totalDays = _days.length;
-
-    return SafeArea(
-      child: RefreshIndicator(
-        color: appGreen,
-        onRefresh: _refreshDays,
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.all(20),
-          children: [
-            const AppHeader(
-              title: 'Storico',
-              subtitle: 'Tutte le tue giornate lavorative',
-            ),
-
-            const SizedBox(height: 25),
-
-            Container(
-              padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                color: appGreen,
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Giornate registrate',
-                    style: TextStyle(color: Colors.white70),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    '$totalDays ${totalDays == 1 ? 'giornata' : 'giornate'}',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 27,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 25),
-
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const SectionTitle(title: 'Giornate lavorative'),
-                IconButton(
-                  onPressed: _loadDays,
-                  icon: const Icon(Icons.refresh, color: appGreen),
-                  tooltip: 'Aggiorna storico',
-                ),
-              ],
-            ),
-
-            const SizedBox(height: 12),
-
-            if (_days.isEmpty)
-              Container(
-                padding: const EdgeInsets.all(25),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(18),
-                ),
-                child: const Column(
-                  children: [
-                    Icon(
-                      Icons.work_history_outlined,
-                      size: 48,
-                      color: appGrey,
-                    ),
-                    SizedBox(height: 12),
-                    Text(
-                      'Nessuna giornata registrata',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        color: appText,
-                      ),
-                    ),
-                    SizedBox(height: 6),
-                    Text(
-                      'Quando inizierai a lavorare, '
-                      'la tua giornata apparirà qui.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: appGrey),
-                    ),
-                  ],
-                ),
+      ),
+      body: RefreshIndicator(
+        onRefresh: _loadDays,
+        child: _isLoading
+            ? const Center(
+                child: CircularProgressIndicator(color: appGreen),
               )
-            else
-              ..._days.map(
-                (day) => Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: _HistoryItem(
-                    day: day,
-                    onTap: () async {
-                      if (day.isInProgress) return;
-
-                      // Apre il dettaglio e ASPETTA che l'utente torni indietro
-                      await Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => WorkDetailsScreen(day: day),
+            : _days.isEmpty
+                ? ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    children: const [
+                      SizedBox(height: 180),
+                      Icon(
+                        Icons.history,
+                        size: 65,
+                        color: appGrey,
+                      ),
+                      SizedBox(height: 15),
+                      Center(
+                        child: Text(
+                          'Nessuna giornata registrata',
+                          style: TextStyle(
+                            color: appGrey,
+                            fontSize: 16,
+                          ),
                         ),
-                      );
+                      ),
+                    ],
+                  )
+                : ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.all(20),
+                    children: [
+                      Text(
+                        '${_days.length} giornate registrate',
+                        style: const TextStyle(
+                          color: appGrey,
+                          fontSize: 14,
+                        ),
+                      ),
+                      const SizedBox(height: 18),
 
-                      // Appena tornato indietro, ricarica i dati dal database
-                      if (mounted) {
-                        await _loadDays();
-                      }
-                    },
-                    onDelete: () => _deleteDay(day),
+                      ..._days.map(
+                        (day) => Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: _HistoryItem(
+                            day: day,
+                            onTap: () => _openDetails(day),
+                            onDelete: () => _deleteDay(day),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-              ),
-          ],
-        ),
       ),
     );
   }
@@ -285,6 +215,9 @@ class _HistoryItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isHoliday = day.isHoliday;
+    final isInProgress = day.isInProgress;
+
     return Material(
       color: Colors.white,
       borderRadius: BorderRadius.circular(18),
@@ -292,21 +225,24 @@ class _HistoryItem extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(18),
         child: Padding(
-          padding: const EdgeInsets.all(17),
+          padding: const EdgeInsets.all(16),
           child: Row(
             children: [
               Container(
                 width: 48,
                 height: 48,
                 decoration: BoxDecoration(
-                  color: const Color(0xFFE8F1EC),
+                  color: isHoliday
+                      ? Colors.orange.withValues(alpha: 0.12)
+                      : appGreen.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(14),
                 ),
                 child: Icon(
-                  day.isInProgress
-                      ? Icons.timer_outlined
+                  isHoliday
+                      ? Icons.beach_access
                       : Icons.work_outline,
-                  color: appGreen,
+                  color: isHoliday ? Colors.orange : appGreen,
+                  size: 25,
                 ),
               ),
 
@@ -319,84 +255,82 @@ class _HistoryItem extends StatelessWidget {
                     Text(
                       day.formattedDate,
                       style: const TextStyle(
-                        fontWeight: FontWeight.bold,
                         color: appText,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 15,
                       ),
                     ),
                     const SizedBox(height: 5),
                     Text(
-                      '${day.startTime} - ${day.endTime}',
+                      isHoliday
+                          ? 'Ferie'
+                          : isInProgress
+                              ? 'Turno in corso'
+                              : '${day.startTime} - ${day.endTime}',
                       style: const TextStyle(
                         color: appGrey,
                         fontSize: 13,
                       ),
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 5),
                     Text(
-                      'Pausa: ${day.breakMinutes} minuti',
+                      isHoliday
+                          ? 'Giornata di ferie'
+                          : isInProgress
+                              ? 'In lavorazione'
+                              : 'Pausa: ${day.breakMinutes} minuti',
                       style: const TextStyle(
                         color: appGrey,
                         fontSize: 12,
                       ),
                     ),
-
-                    // Mostra gli straordinari solo se presenti.
-                    if (!day.isInProgress &&
-                        day.overtimeMinutes > 0) ...[
-                      const SizedBox(height: 6),
-                      Text(
-                        'Straordinari: ${day.formattedOvertime}',
-                        style: const TextStyle(
-                          color: Colors.deepOrange,
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
                   ],
                 ),
               ),
-
-              const SizedBox(width: 8),
 
               Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Text(
-                    day.formattedHours,
-                    style: const TextStyle(
-                      color: appGreen,
+                    isHoliday ? 'FERIE' : day.formattedHours,
+                    style: TextStyle(
+                      color: isHoliday ? Colors.orange : appGreen,
                       fontWeight: FontWeight.bold,
+                      fontSize: 14,
                     ),
                   ),
-                  const SizedBox(height: 4),
-
-                  if (day.isInProgress)
-                    const Text(
-                      'In corso',
-                      style: TextStyle(
-                        color: appGreen,
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
+                  const SizedBox(height: 8),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (day.overtimeMinutes > 0 && !isHoliday)
+                        const Icon(
+                          Icons.trending_up,
+                          color: Colors.deepOrange,
+                          size: 17,
+                        ),
+                      IconButton(
+                        onPressed: onDelete,
+                        icon: const Icon(
+                          Icons.delete_outline,
+                          color: Colors.redAccent,
+                          size: 21,
+                        ),
+                        tooltip: 'Elimina giornata',
+                        constraints: const BoxConstraints(),
+                        padding: const EdgeInsets.only(left: 8),
                       ),
-                    )
-                  else
-                    const Icon(
-                      Icons.chevron_right,
-                      color: appGrey,
-                    ),
+                    ],
+                  ),
                 ],
               ),
 
-              if (!day.isInProgress)
-                IconButton(
-                  onPressed: onDelete,
-                  icon: const Icon(
-                    Icons.delete_outline,
-                    color: Colors.redAccent,
-                  ),
-                  tooltip: 'Elimina giornata',
-                ),
+              const SizedBox(width: 5),
+
+              const Icon(
+                Icons.chevron_right,
+                color: appGrey,
+              ),
             ],
           ),
         ),

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../models/work_day.dart';
 import '../services/database_services.dart';
+import '../services/comments_service.dart';
 import '../widgets/app_widgets.dart';
 
 class WorkDetailsScreen extends StatefulWidget {
@@ -18,11 +19,145 @@ class _WorkDetailsScreenState extends State<WorkDetailsScreen> {
   late WorkDay _day;
 
   bool _isSaving = false;
+  bool _isLoadingComment = true;
+
+  String _comment = '';
 
   @override
   void initState() {
     super.initState();
     _day = widget.day;
+    _loadComment();
+  }
+
+  // Carica il commento associato alla giornata.
+  Future<void> _loadComment() async {
+    if (_day.id == null) {
+      setState(() => _isLoadingComment = false);
+      return;
+    }
+
+    try {
+      final comments =
+          await CommentsService.instance.getAllComments();
+
+      if (!mounted) return;
+
+      setState(() {
+        _comment = comments[_day.id.toString()] ?? '';
+        _isLoadingComment = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+
+      setState(() => _isLoadingComment = false);
+
+      _showMessage(
+        'Errore durante il caricamento del commento',
+        color: Colors.red,
+      );
+    }
+  }
+
+  // Aggiunge o modifica il commento.
+  Future<void> _editComment() async {
+    if (_day.id == null) return;
+
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) {
+        return _CommentEditorDialog(
+          initialComment: _comment,
+        );
+      },
+    );
+
+    if (result == null || !mounted) return;
+
+    if (result.isEmpty) {
+      _showMessage(
+        'Scrivi un commento prima di salvare',
+        color: Colors.orange,
+      );
+      return;
+    }
+
+    try {
+      await CommentsService.instance.saveComment(
+        _day.id!,
+        result,
+      );
+
+      if (!mounted) return;
+
+      setState(() {
+        _comment = result;
+      });
+
+      _showMessage(
+        'Commento salvato!',
+        color: appGreen,
+      );
+    } catch (error) {
+      if (!mounted) return;
+
+      _showMessage(
+        'Errore durante il salvataggio del commento: $error',
+        color: Colors.red,
+      );
+    }
+  }
+
+  // Elimina il commento della giornata.
+  Future<void> _deleteComment() async {
+    if (_day.id == null || _comment.isEmpty) return;
+
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Eliminare il commento?'),
+        content: const Text(
+          'Vuoi davvero eliminare questo commento?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Annulla'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text(
+              'Elimina',
+              style: TextStyle(color: Colors.red),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm != true) return;
+
+    try {
+      await CommentsService.instance.deleteComment(_day.id!);
+
+      if (!mounted) return;
+
+      setState(() {
+        _comment = '';
+      });
+
+      _showMessage(
+        'Commento eliminato',
+        color: appGreen,
+      );
+    } catch (error) {
+      if (!mounted) return;
+
+      _showMessage(
+        'Errore durante l’eliminazione: $error',
+        color: Colors.red,
+      );
+    }
   }
 
   // Converte "HH:mm" in TimeOfDay.
@@ -66,7 +201,6 @@ class _WorkDetailsScreenState extends State<WorkDetailsScreen> {
 
   // Apre il selettore orario e salva la modifica.
   Future<void> _editTime({required bool isStart}) async {
-    // Le giornate di ferie non possono modificare gli orari.
     if (_isSaving || _day.id == null || _day.isHoliday) return;
 
     final current = _parseTime(
@@ -294,12 +428,187 @@ class _WorkDetailsScreenState extends State<WorkDetailsScreen> {
               iconColor: Colors.deepOrange,
             ),
           ],
+
+          const SizedBox(height: 25),
+
+          // Sezione commento condivisa con la schermata Mensile.
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text(
+                'Commento',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                  color: appText,
+                ),
+              ),
+              TextButton.icon(
+                onPressed: _isLoadingComment ? null : _editComment,
+                icon: Icon(
+                  _comment.isEmpty
+                      ? Icons.add_comment_outlined
+                      : Icons.edit_outlined,
+                ),
+                label: Text(
+                  _comment.isEmpty ? 'Aggiungi' : 'Modifica',
+                ),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 8),
+
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: _isLoadingComment
+                ? const Center(
+                    child: CircularProgressIndicator(
+                      color: appGreen,
+                    ),
+                  )
+                : _comment.isEmpty
+                    ? const Row(
+                        children: [
+                          Icon(
+                            Icons.comment_outlined,
+                            color: appGrey,
+                          ),
+                          SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              'Nessun commento presente. '
+                              'Puoi aggiungerne uno.',
+                              style: TextStyle(
+                                color: appGrey,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ),
+                        ],
+                      )
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              const Icon(
+                                Icons.comment,
+                                color: appGreen,
+                                size: 20,
+                              ),
+                              const SizedBox(width: 8),
+                              const Text(
+                                'Nota della giornata',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  color: appText,
+                                ),
+                              ),
+                              const Spacer(),
+                              IconButton(
+                                onPressed: _deleteComment,
+                                tooltip: 'Elimina commento',
+                                icon: const Icon(
+                                  Icons.delete_outline,
+                                  color: Colors.redAccent,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            _comment,
+                            style: const TextStyle(
+                              color: appText,
+                              fontSize: 14,
+                              height: 1.5,
+                            ),
+                          ),
+                        ],
+                      ),
+          ),
         ],
       ),
     );
   }
 }
 
+// Finestra separata per aggiungere o modificare un commento.
+class _CommentEditorDialog extends StatefulWidget {
+  final String initialComment;
+
+  const _CommentEditorDialog({
+    required this.initialComment,
+  });
+
+  @override
+  State<_CommentEditorDialog> createState() =>
+      _CommentEditorDialogState();
+}
+
+class _CommentEditorDialogState
+    extends State<_CommentEditorDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+
+    _controller = TextEditingController(
+      text: widget.initialComment,
+    );
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(
+        widget.initialComment.isEmpty
+            ? 'Aggiungi commento'
+            : 'Modifica commento',
+      ),
+      content: TextField(
+        controller: _controller,
+        maxLines: 5,
+        maxLength: 500,
+        decoration: const InputDecoration(
+          hintText: 'Scrivi un commento per questa giornata...',
+          border: OutlineInputBorder(),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () {
+            Navigator.pop(context);
+          },
+          child: const Text('Annulla'),
+        ),
+        ElevatedButton(
+          onPressed: () {
+            Navigator.pop(
+              context,
+              _controller.text.trim(),
+            );
+          },
+          child: const Text('Salva'),
+        ),
+      ],
+    );
+  }
+}
+
+// Riga delle informazioni del turno.
 class _DetailRow extends StatelessWidget {
   final IconData icon;
   final String title;

@@ -48,29 +48,50 @@ class SupportCenterScreen extends StatelessWidget {
             },
           ),
 
-          _SupportCard(
-            icon: Icons.mail_outline,
-            title: 'Contatta lo sviluppatore',
-            subtitle: 'Richiedi assistenza o segnala un problema',
-            onTap: () {
-              showDialog(
-                context: context,
-                builder: (context) => AlertDialog(
-                  title: const Text('Contatta lo sviluppatore'),
-                  content: const Text(
-                    'Puoi trovare i contatti dello sviluppatore '
-                    'nella sezione dedicata.',
-                  ),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(context),
-                      child: const Text('Chiudi'),
-                    ),
-                  ],
-                ),
-              );
-            },
+         
+_SupportCard(
+  icon: Icons.mail_outline,
+  title: 'Contatta lo sviluppatore',
+  subtitle: 'Richiedi assistenza o segnala un problema',
+  onTap: () {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Contatta lo sviluppatore'),
+        content: const Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Sviluppatore: Alessandro Alzati',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
+            SizedBox(height: 16),
+            Text('Email:'),
+            SelectableText('worktimeassistent@gmail.com'),
+            SizedBox(height: 12),
+            Text('Portfolio / GitHub:'),
+            SelectableText(
+              'https://github.com/alessandroalzati-boop',
+            ),
+            SizedBox(height: 16),
+            Text(
+              'Per assistenza, informazioni o segnalazioni '
+              'puoi utilizzare i contatti indicati sopra.',
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Chiudi'),
           ),
+        ],
+      ),
+    );
+  },
+),
+
 
           _SupportCard(
             icon: Icons.code,

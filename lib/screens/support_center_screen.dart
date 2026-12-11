@@ -7,29 +7,32 @@ class SupportCenterScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+
     return Scaffold(
-      backgroundColor: appBackground,
+      backgroundColor: theme.scaffoldBackgroundColor,
       appBar: AppBar(
         title: const Text('Centro Assistenza'),
-        backgroundColor: appGreen,
-        foregroundColor: Colors.white,
+        backgroundColor: colors.surface,
+        foregroundColor: colors.onSurface,
+        elevation: 0,
       ),
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
-          const Icon(
+          Icon(
             Icons.support_agent,
             size: 65,
-            color: appGreen,
+            color: colors.primary,
           ),
           const SizedBox(height: 12),
-          const Text(
+          Text(
             'Come possiamo aiutarti?',
             textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 21,
+            style: theme.textTheme.titleLarge?.copyWith(
               fontWeight: FontWeight.bold,
-              color: appText,
+              color: colors.onSurface,
             ),
           ),
           const SizedBox(height: 25),
@@ -48,50 +51,52 @@ class SupportCenterScreen extends StatelessWidget {
             },
           ),
 
-         
-_SupportCard(
-  icon: Icons.mail_outline,
-  title: 'Contatta lo sviluppatore',
-  subtitle: 'Richiedi assistenza o segnala un problema',
-  onTap: () {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Contatta lo sviluppatore'),
-        content: const Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Sviluppatore: Alessandro Alzati',
-              style: TextStyle(fontWeight: FontWeight.bold),
-            ),
-            SizedBox(height: 16),
-            Text('Email:'),
-            SelectableText('worktimeassistent@gmail.com'),
-            SizedBox(height: 12),
-            Text('Portfolio / GitHub:'),
-            SelectableText(
-              'https://github.com/alessandroalzati-boop',
-            ),
-            SizedBox(height: 16),
-            Text(
-              'Per assistenza, informazioni o segnalazioni '
-              'puoi utilizzare i contatti indicati sopra.',
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Chiudi'),
+          _SupportCard(
+            icon: Icons.mail_outline,
+            title: 'Contatta lo sviluppatore',
+            subtitle: 'Richiedi assistenza o segnala un problema',
+            onTap: () {
+              showDialog(
+                context: context,
+                builder: (context) => AlertDialog(
+                  title: const Text('Contatta lo sviluppatore'),
+                  content: const Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Sviluppatore: Alessandro Alzati',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      SizedBox(height: 16),
+                      Text('Email:'),
+                      SelectableText(
+                        'worktimeassistent@gmail.com',
+                      ),
+                      SizedBox(height: 12),
+                      Text('Portfolio / GitHub:'),
+                      SelectableText(
+                        'https://github.com/alessandroalzati-boop',
+                      ),
+                      SizedBox(height: 16),
+                      Text(
+                        'Per assistenza, informazioni o segnalazioni '
+                        'puoi utilizzare i contatti indicati sopra.',
+                      ),
+                    ],
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: const Text('Chiudi'),
+                    ),
+                  ],
+                ),
+              );
+            },
           ),
-        ],
-      ),
-    );
-  },
-),
-
 
           _SupportCard(
             icon: Icons.code,
@@ -137,25 +142,44 @@ class _SupportCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+
     return Card(
-      color: Colors.white,
+      color: colors.surface,
+      surfaceTintColor: Colors.transparent,
       margin: const EdgeInsets.only(bottom: 14),
+      elevation: 1,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(
+          color: colors.outlineVariant,
+        ),
+      ),
       child: ListTile(
         contentPadding: const EdgeInsets.all(15),
         leading: Icon(
           icon,
-          color: appGreen,
+          color: colors.primary,
           size: 30,
         ),
         title: Text(
           title,
-          style: const TextStyle(
+          style: theme.textTheme.titleMedium?.copyWith(
             fontWeight: FontWeight.bold,
-            color: appText,
+            color: colors.onSurface,
           ),
         ),
-        subtitle: Text(subtitle),
-        trailing: const Icon(Icons.chevron_right),
+        subtitle: Text(
+          subtitle,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: colors.onSurfaceVariant,
+          ),
+        ),
+        trailing: Icon(
+          Icons.chevron_right,
+          color: colors.onSurfaceVariant,
+        ),
         onTap: onTap,
       ),
     );
@@ -297,12 +321,16 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+
     return Scaffold(
-      backgroundColor: appBackground,
+      backgroundColor: theme.scaffoldBackgroundColor,
       appBar: AppBar(
         title: const Text('Assistente WorkTime'),
-        backgroundColor: appGreen,
-        foregroundColor: Colors.white,
+        backgroundColor: colors.surface,
+        foregroundColor: colors.onSurface,
+        elevation: 0,
       ),
       body: Column(
         children: [
@@ -327,13 +355,22 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
                     margin: const EdgeInsets.only(bottom: 12),
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
-                      color: isUser ? appGreen : Colors.white,
+                      color: isUser
+                          ? colors.primary
+                          : colors.surface,
                       borderRadius: BorderRadius.circular(16),
+                      border: isUser
+                          ? null
+                          : Border.all(
+                              color: colors.outlineVariant,
+                            ),
                     ),
                     child: Text(
                       message['text']!,
-                      style: TextStyle(
-                        color: isUser ? Colors.white : appText,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: isUser
+                            ? colors.onPrimary
+                            : colors.onSurface,
                         fontSize: 14,
                       ),
                     ),
@@ -345,7 +382,14 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
 
           Container(
             padding: const EdgeInsets.all(12),
-            color: Colors.white,
+            decoration: BoxDecoration(
+              color: colors.surface,
+              border: Border(
+                top: BorderSide(
+                  color: colors.outlineVariant,
+                ),
+              ),
+            ),
             child: SafeArea(
               top: false,
               child: Row(
@@ -355,13 +399,31 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
                       controller: _controller,
                       textInputAction: TextInputAction.send,
                       onSubmitted: (_) => _sendMessage(),
+                      style: TextStyle(
+                        color: colors.onSurface,
+                      ),
                       decoration: InputDecoration(
                         hintText: 'Scrivi una domanda...',
+                        hintStyle: TextStyle(
+                          color: colors.onSurfaceVariant,
+                        ),
                         filled: true,
-                        fillColor: appBackground,
+                        fillColor: colors.surfaceContainerHighest,
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(25),
                           borderSide: BorderSide.none,
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(25),
+                          borderSide: BorderSide(
+                            color: colors.outlineVariant,
+                          ),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(25),
+                          borderSide: BorderSide(
+                            color: colors.primary,
+                          ),
                         ),
                         contentPadding:
                             const EdgeInsets.symmetric(
@@ -373,12 +435,12 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
                   ),
                   const SizedBox(width: 8),
                   CircleAvatar(
-                    backgroundColor: appGreen,
+                    backgroundColor: colors.primary,
                     child: IconButton(
                       onPressed: _sendMessage,
-                      icon: const Icon(
+                      icon: Icon(
                         Icons.send,
-                        color: Colors.white,
+                        color: colors.onPrimary,
                       ),
                     ),
                   ),

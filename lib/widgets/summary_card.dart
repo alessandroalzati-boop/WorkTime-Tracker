@@ -1,4 +1,5 @@
-import 'package:material_ui/material_ui.dart';
+
+import 'package:flutter/material.dart';
 
 import 'app_widgets.dart';
 
@@ -18,12 +19,21 @@ class SummaryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Recupera i colori del tema attualmente attivo.
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+
     return Container(
       padding: const EdgeInsets.all(17),
       decoration: BoxDecoration(
-        color: Colors.white,
+        // Sfondo automatico: chiaro o scuro.
+        color: colors.surface,
+
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xFFE8EEEA)),
+
+        border: Border.all(
+          color: colors.outlineVariant,
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -31,21 +41,46 @@ class SummaryCard extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(title, style: const TextStyle(fontSize: 13, color: appGrey)),
-              Icon(icon, color: appGreen, size: 21),
+              // Titolo della card.
+              Text(
+                title,
+                style: TextStyle(
+                  fontSize: 13,
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+
+              // Icona.
+              Icon(
+                icon,
+                color: colors.primary,
+                size: 21,
+              ),
             ],
           ),
+
           const SizedBox(height: 12),
+
+          // Valore principale.
           Text(
             value,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 23,
               fontWeight: FontWeight.bold,
-              color: appText,
+              color: colors.onSurface,
             ),
           ),
+
           const SizedBox(height: 4),
-          Text(subtitle, style: const TextStyle(fontSize: 11, color: appGrey)),
+
+          // Descrizione.
+          Text(
+            subtitle,
+            style: TextStyle(
+              fontSize: 11,
+              color: colors.onSurfaceVariant,
+            ),
+          ),
         ],
       ),
     );

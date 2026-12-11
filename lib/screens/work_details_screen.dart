@@ -30,7 +30,6 @@ class _WorkDetailsScreenState extends State<WorkDetailsScreen> {
     _loadComment();
   }
 
-  // Carica il commento associato alla giornata.
   Future<void> _loadComment() async {
     if (_day.id == null) {
       setState(() => _isLoadingComment = false);
@@ -38,8 +37,7 @@ class _WorkDetailsScreenState extends State<WorkDetailsScreen> {
     }
 
     try {
-      final comments =
-          await CommentsService.instance.getAllComments();
+      final comments = await CommentsService.instance.getAllComments();
 
       if (!mounted) return;
 
@@ -51,64 +49,40 @@ class _WorkDetailsScreenState extends State<WorkDetailsScreen> {
       if (!mounted) return;
 
       setState(() => _isLoadingComment = false);
-
-      _showMessage(
-        'Errore durante il caricamento del commento',
-        color: Colors.red,
-      );
+      _showMessage('Errore durante il caricamento del commento');
     }
   }
 
-  // Aggiunge o modifica il commento.
   Future<void> _editComment() async {
     if (_day.id == null) return;
 
     final result = await showDialog<String>(
       context: context,
-      builder: (dialogContext) {
-        return _CommentEditorDialog(
-          initialComment: _comment,
-        );
-      },
+      builder: (dialogContext) => _CommentEditorDialog(
+        initialComment: _comment,
+      ),
     );
 
     if (result == null || !mounted) return;
 
     if (result.isEmpty) {
-      _showMessage(
-        'Scrivi un commento prima di salvare',
-        color: Colors.orange,
-      );
+      _showMessage('Scrivi un commento prima di salvare');
       return;
     }
 
     try {
-      await CommentsService.instance.saveComment(
-        _day.id!,
-        result,
-      );
+      await CommentsService.instance.saveComment(_day.id!, result);
 
       if (!mounted) return;
 
-      setState(() {
-        _comment = result;
-      });
-
-      _showMessage(
-        'Commento salvato!',
-        color: appGreen,
-      );
+      setState(() => _comment = result);
+      _showMessage('Commento salvato!');
     } catch (error) {
       if (!mounted) return;
-
-      _showMessage(
-        'Errore durante il salvataggio del commento: $error',
-        color: Colors.red,
-      );
+      _showMessage('Errore durante il salvataggio del commento: $error');
     }
   }
 
-  // Elimina il commento della giornata.
   Future<void> _deleteComment() async {
     if (_day.id == null || _comment.isEmpty) return;
 
@@ -116,9 +90,7 @@ class _WorkDetailsScreenState extends State<WorkDetailsScreen> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Eliminare il commento?'),
-        content: const Text(
-          'Vuoi davvero eliminare questo commento?',
-        ),
+        content: const Text('Vuoi davvero eliminare questo commento?'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
@@ -126,10 +98,7 @@ class _WorkDetailsScreenState extends State<WorkDetailsScreen> {
           ),
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text(
-              'Elimina',
-              style: TextStyle(color: Colors.red),
-            ),
+            child: const Text('Elimina'),
           ),
         ],
       ),
@@ -142,25 +111,14 @@ class _WorkDetailsScreenState extends State<WorkDetailsScreen> {
 
       if (!mounted) return;
 
-      setState(() {
-        _comment = '';
-      });
-
-      _showMessage(
-        'Commento eliminato',
-        color: appGreen,
-      );
+      setState(() => _comment = '');
+      _showMessage('Commento eliminato');
     } catch (error) {
       if (!mounted) return;
-
-      _showMessage(
-        'Errore durante l’eliminazione: $error',
-        color: Colors.red,
-      );
+      _showMessage('Errore durante l’eliminazione: $error');
     }
   }
 
-  // Converte "HH:mm" in TimeOfDay.
   TimeOfDay _parseTime(String time) {
     final parts = time.split(':');
 
@@ -183,23 +141,22 @@ class _WorkDetailsScreenState extends State<WorkDetailsScreen> {
     return TimeOfDay(hour: hour, minute: minute);
   }
 
-  // Converte TimeOfDay in "HH:mm".
   String _formatTime(TimeOfDay time) {
     return '${time.hour.toString().padLeft(2, '0')}:'
         '${time.minute.toString().padLeft(2, '0')}';
   }
 
-  // Mostra un messaggio in basso.
-  void _showMessage(String text, {Color? color}) {
+  void _showMessage(String text) {
+    final colors = Theme.of(context).colorScheme;
+
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(text),
-        backgroundColor: color,
+        backgroundColor: colors.inverseSurface,
       ),
     );
   }
 
-  // Apre il selettore orario e salva la modifica.
   Future<void> _editTime({required bool isStart}) async {
     if (_isSaving || _day.id == null || _day.isHoliday) return;
 
@@ -226,14 +183,8 @@ class _WorkDetailsScreenState extends State<WorkDetailsScreen> {
     final newStart = isStart ? _formatTime(picked) : _day.startTime;
     final newEnd = isStart ? _day.endTime : _formatTime(picked);
 
-    final startMinutes = _toMinutes(newStart);
-    final endMinutes = _toMinutes(newEnd);
-
-    if (endMinutes <= startMinutes) {
-      _showMessage(
-        "L'uscita deve essere dopo l'entrata",
-        color: Colors.red,
-      );
+    if (_toMinutes(newEnd) <= _toMinutes(newStart)) {
+      _showMessage("L'uscita deve essere dopo l'entrata");
       return;
     }
 
@@ -261,14 +212,10 @@ class _WorkDetailsScreenState extends State<WorkDetailsScreen> {
         );
       });
 
-      _showMessage('Orario aggiornato!', color: appGreen);
+      _showMessage('Orario aggiornato!');
     } catch (error) {
       if (!mounted) return;
-
-      _showMessage(
-        'Errore durante il salvataggio: $error',
-        color: Colors.red,
-      );
+      _showMessage('Errore durante il salvataggio: $error');
     } finally {
       if (mounted) {
         setState(() => _isSaving = false);
@@ -276,7 +223,6 @@ class _WorkDetailsScreenState extends State<WorkDetailsScreen> {
     }
   }
 
-  // Converte "HH:mm" in minuti.
   int _toMinutes(String time) {
     final parts = time.split(':');
 
@@ -292,14 +238,18 @@ class _WorkDetailsScreenState extends State<WorkDetailsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final isHoliday = _day.isHoliday;
 
     return Scaffold(
-      backgroundColor: appBackground,
+      backgroundColor: theme.scaffoldBackgroundColor,
       appBar: AppBar(
-        backgroundColor: appBackground,
+        backgroundColor: theme.scaffoldBackgroundColor,
+        foregroundColor: colors.onSurface,
         title: Text(
           isHoliday ? 'Dettaglio ferie' : 'Dettaglio turno',
+          style: TextStyle(color: colors.onSurface),
         ),
       ),
       body: ListView(
@@ -308,47 +258,39 @@ class _WorkDetailsScreenState extends State<WorkDetailsScreen> {
           Container(
             padding: const EdgeInsets.all(25),
             decoration: BoxDecoration(
-              color: appGreen,
+              color: colors.primary,
               borderRadius: BorderRadius.circular(22),
             ),
             child: Column(
               children: [
                 Icon(
-                  isHoliday
-                      ? Icons.beach_access
-                      : Icons.check_circle_outline,
-                  color: Colors.white,
+                  isHoliday ? Icons.beach_access : Icons.check_circle_outline,
+                  color: colors.onPrimary,
                   size: 38,
                 ),
-
                 const SizedBox(height: 12),
-
                 Text(
-                  isHoliday
-                      ? 'Giornata di ferie'
-                      : 'Giornata completata',
-                  style: const TextStyle(
-                    color: Colors.white70,
+                  isHoliday ? 'Giornata di ferie' : 'Giornata completata',
+                  style: TextStyle(
+                    color: colors.onPrimary.withAlpha(190),
                     fontSize: 14,
                   ),
                 ),
-
                 const SizedBox(height: 8),
-
                 Text(
                   isHoliday ? 'FERIE' : _day.formattedHours,
-                  style: const TextStyle(
-                    color: Colors.white,
+                  style: TextStyle(
+                    color: colors.onPrimary,
                     fontSize: 35,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
-
                 const SizedBox(height: 5),
-
                 Text(
                   _day.formattedDate,
-                  style: const TextStyle(color: Colors.white70),
+                  style: TextStyle(
+                    color: colors.onPrimary.withAlpha(190),
+                  ),
                 ),
               ],
             ),
@@ -358,10 +300,10 @@ class _WorkDetailsScreenState extends State<WorkDetailsScreen> {
 
           Text(
             isHoliday ? 'Informazioni ferie' : 'Informazioni turno',
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 18,
               fontWeight: FontWeight.bold,
-              color: appText,
+              color: colors.onSurface,
             ),
           ),
 
@@ -371,8 +313,8 @@ class _WorkDetailsScreenState extends State<WorkDetailsScreen> {
             isHoliday
                 ? 'Questa giornata è registrata come ferie.'
                 : 'Tocca entrata o uscita per modificarle',
-            style: const TextStyle(
-              color: appGrey,
+            style: TextStyle(
+              color: colors.onSurfaceVariant,
               fontSize: 13,
             ),
           ),
@@ -385,7 +327,6 @@ class _WorkDetailsScreenState extends State<WorkDetailsScreen> {
               title: 'Tipo di giornata',
               value: 'Ferie',
             ),
-
             const _DetailRow(
               icon: Icons.access_time,
               title: 'Ore lavorate',
@@ -399,7 +340,6 @@ class _WorkDetailsScreenState extends State<WorkDetailsScreen> {
               editable: true,
               onTap: () => _editTime(isStart: true),
             ),
-
             _DetailRow(
               icon: Icons.logout,
               title: 'Uscita',
@@ -407,40 +347,36 @@ class _WorkDetailsScreenState extends State<WorkDetailsScreen> {
               editable: true,
               onTap: () => _editTime(isStart: false),
             ),
-
             _DetailRow(
               icon: Icons.coffee_outlined,
               title: 'Pausa',
               value: '${_day.breakMinutes} minuti',
             ),
-
             _DetailRow(
               icon: Icons.access_time,
               title: 'Tempo lavorato',
               value: _day.formattedHours,
             ),
-
             _DetailRow(
               icon: Icons.trending_up,
               title: 'Straordinari',
               value: _day.formattedOvertime,
-              valueColor: Colors.deepOrange,
-              iconColor: Colors.deepOrange,
+              valueColor: colors.tertiary,
+              iconColor: colors.tertiary,
             ),
           ],
 
           const SizedBox(height: 25),
 
-          // Sezione commento condivisa con la schermata Mensile.
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text(
+              Text(
                 'Commento',
                 style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.bold,
-                  color: appText,
+                  color: colors.onSurface,
                 ),
               ),
               TextButton.icon(
@@ -450,9 +386,7 @@ class _WorkDetailsScreenState extends State<WorkDetailsScreen> {
                       ? Icons.add_comment_outlined
                       : Icons.edit_outlined,
                 ),
-                label: Text(
-                  _comment.isEmpty ? 'Aggiungi' : 'Modifica',
-                ),
+                label: Text(_comment.isEmpty ? 'Aggiungi' : 'Modifica'),
               ),
             ],
           ),
@@ -462,29 +396,30 @@ class _WorkDetailsScreenState extends State<WorkDetailsScreen> {
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: colors.surface,
               borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: colors.outlineVariant),
             ),
             child: _isLoadingComment
-                ? const Center(
+                ? Center(
                     child: CircularProgressIndicator(
-                      color: appGreen,
+                      color: colors.primary,
                     ),
                   )
                 : _comment.isEmpty
-                    ? const Row(
+                    ? Row(
                         children: [
                           Icon(
                             Icons.comment_outlined,
-                            color: appGrey,
+                            color: colors.onSurfaceVariant,
                           ),
-                          SizedBox(width: 10),
+                          const SizedBox(width: 10),
                           Expanded(
                             child: Text(
                               'Nessun commento presente. '
                               'Puoi aggiungerne uno.',
                               style: TextStyle(
-                                color: appGrey,
+                                color: colors.onSurfaceVariant,
                                 fontSize: 13,
                               ),
                             ),
@@ -496,26 +431,26 @@ class _WorkDetailsScreenState extends State<WorkDetailsScreen> {
                         children: [
                           Row(
                             children: [
-                              const Icon(
+                              Icon(
                                 Icons.comment,
-                                color: appGreen,
+                                color: colors.primary,
                                 size: 20,
                               ),
                               const SizedBox(width: 8),
-                              const Text(
+                              Text(
                                 'Nota della giornata',
                                 style: TextStyle(
                                   fontWeight: FontWeight.bold,
-                                  color: appText,
+                                  color: colors.onSurface,
                                 ),
                               ),
                               const Spacer(),
                               IconButton(
                                 onPressed: _deleteComment,
                                 tooltip: 'Elimina commento',
-                                icon: const Icon(
+                                icon: Icon(
                                   Icons.delete_outline,
-                                  color: Colors.redAccent,
+                                  color: colors.error,
                                 ),
                               ),
                             ],
@@ -523,8 +458,8 @@ class _WorkDetailsScreenState extends State<WorkDetailsScreen> {
                           const SizedBox(height: 8),
                           Text(
                             _comment,
-                            style: const TextStyle(
-                              color: appText,
+                            style: TextStyle(
+                              color: colors.onSurface,
                               fontSize: 14,
                               height: 1.5,
                             ),
@@ -538,7 +473,6 @@ class _WorkDetailsScreenState extends State<WorkDetailsScreen> {
   }
 }
 
-// Finestra separata per aggiungere o modificare un commento.
 class _CommentEditorDialog extends StatefulWidget {
   final String initialComment;
 
@@ -551,17 +485,13 @@ class _CommentEditorDialog extends StatefulWidget {
       _CommentEditorDialogState();
 }
 
-class _CommentEditorDialogState
-    extends State<_CommentEditorDialog> {
+class _CommentEditorDialogState extends State<_CommentEditorDialog> {
   late final TextEditingController _controller;
 
   @override
   void initState() {
     super.initState();
-
-    _controller = TextEditingController(
-      text: widget.initialComment,
-    );
+    _controller = TextEditingController(text: widget.initialComment);
   }
 
   @override
@@ -589,17 +519,12 @@ class _CommentEditorDialogState
       ),
       actions: [
         TextButton(
-          onPressed: () {
-            Navigator.pop(context);
-          },
+          onPressed: () => Navigator.pop(context),
           child: const Text('Annulla'),
         ),
         ElevatedButton(
           onPressed: () {
-            Navigator.pop(
-              context,
-              _controller.text.trim(),
-            );
+            Navigator.pop(context, _controller.text.trim());
           },
           child: const Text('Salva'),
         ),
@@ -608,13 +533,12 @@ class _CommentEditorDialogState
   }
 }
 
-// Riga delle informazioni del turno.
 class _DetailRow extends StatelessWidget {
   final IconData icon;
   final String title;
   final String value;
-  final Color iconColor;
-  final Color valueColor;
+  final Color? iconColor;
+  final Color? valueColor;
   final bool editable;
   final VoidCallback? onTap;
 
@@ -622,53 +546,59 @@ class _DetailRow extends StatelessWidget {
     required this.icon,
     required this.title,
     required this.value,
-    this.iconColor = appGreen,
-    this.valueColor = appText,
+    this.iconColor,
+    this.valueColor,
     this.editable = false,
     this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       child: Material(
-        color: Colors.white,
+        color: colors.surface,
         borderRadius: BorderRadius.circular(16),
         child: InkWell(
           onTap: editable ? onTap : null,
           borderRadius: BorderRadius.circular(16),
-          child: Padding(
+          child: Container(
             padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: colors.outlineVariant),
+            ),
             child: Row(
               children: [
-                Icon(icon, color: iconColor, size: 23),
-
+                Icon(
+                  icon,
+                  color: iconColor ?? colors.primary,
+                  size: 23,
+                ),
                 const SizedBox(width: 14),
-
                 Expanded(
                   child: Text(
                     title,
-                    style: const TextStyle(
-                      color: appText,
+                    style: TextStyle(
+                      color: colors.onSurface,
                       fontWeight: FontWeight.w500,
                     ),
                   ),
                 ),
-
                 Text(
                   value,
                   style: TextStyle(
                     fontWeight: FontWeight.bold,
-                    color: valueColor,
+                    color: valueColor ?? colors.onSurface,
                   ),
                 ),
-
                 if (editable) ...[
                   const SizedBox(width: 10),
-                  const Icon(
+                  Icon(
                     Icons.edit_outlined,
-                    color: appGreen,
+                    color: colors.primary,
                     size: 20,
                   ),
                 ],

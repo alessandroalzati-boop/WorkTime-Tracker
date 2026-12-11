@@ -2,6 +2,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+
 import 'assistant_chat_screen.dart';
 import '../models/work_day.dart';
 import '../services/background_service.dart';
@@ -40,7 +41,6 @@ class _HomeScreenState extends State<HomeScreen>
 
   bool get _isWorking => _startTime != null && _endTime == null;
 
-  // Apre la schermata di WorkTime Assistant.
   void _openAssistant() {
     Navigator.push(
       context,
@@ -75,7 +75,8 @@ class _HomeScreenState extends State<HomeScreen>
       now.day,
     );
 
-    final days = await DatabaseService.instance.getAllWorkDays();
+    final days =
+        await DatabaseService.instance.getAllWorkDays();
 
     for (final day in days) {
       if (day.date.year == today.year &&
@@ -89,6 +90,8 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   void _showAlreadyRegisteredMessage(WorkDay existing) {
+    final colors = Theme.of(context).colorScheme;
+
     final message = existing.isHoliday
         ? 'Oggi è già impostato come giorno di ferie!'
         : 'Oggi è già presente una giornata lavorativa. '
@@ -97,12 +100,11 @@ class _HomeScreenState extends State<HomeScreen>
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(message),
-        backgroundColor: Colors.red,
+        backgroundColor: colors.inverseSurface,
       ),
     );
   }
 
-  // Recupera gli orari di una giornata manuale.
   DateTime _parseRecordTime(DateTime date, String time) {
     final parts = time.split(':');
 
@@ -115,7 +117,6 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-  // Ripristina il turno e controlla la registrazione di oggi.
   Future<void> _restoreActiveShift() async {
     try {
       final todayRecord = await _getTodayRecord();
@@ -133,7 +134,6 @@ class _HomeScreenState extends State<HomeScreen>
       if (!mounted) return;
 
       if (activeShift != null) {
-        // Esiste un turno avviato con il timer.
         final start = DateTime.parse(
           activeShift['startDateTime'] as String,
         );
@@ -158,8 +158,6 @@ class _HomeScreenState extends State<HomeScreen>
           debugPrint('Errore ripristino notifiche: $error');
         }
       } else if (todayRecord != null && !todayRecord.isHoliday) {
-        // Non c'è un timer attivo, ma esiste una giornata
-        // lavorativa inserita manualmente.
         final start = _parseRecordTime(
           todayRecord.date,
           todayRecord.startTime,
@@ -226,13 +224,15 @@ class _HomeScreenState extends State<HomeScreen>
       if (!mounted) return;
 
       if (alreadyExists) {
+        final colors = Theme.of(context).colorScheme;
+
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
+          SnackBar(
+            content: const Text(
               'Esiste già una registrazione per oggi. '
               'Non puoi avviare un nuovo turno.',
             ),
-            backgroundColor: Colors.red,
+            backgroundColor: colors.inverseSurface,
           ),
         );
 
@@ -271,13 +271,15 @@ class _HomeScreenState extends State<HomeScreen>
     } catch (error) {
       if (!mounted) return;
 
+      final colors = Theme.of(context).colorScheme;
+
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
             'Errore avvio turno: '
             '${error.toString().replaceFirst('Bad state: ', '')}',
           ),
-          backgroundColor: Colors.red,
+          backgroundColor: colors.inverseSurface,
         ),
       );
     }
@@ -310,11 +312,16 @@ class _HomeScreenState extends State<HomeScreen>
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (dialogContext) {
+          final colors =
+              Theme.of(dialogContext).colorScheme;
+
           return AlertDialog(
+            backgroundColor: colors.surface,
             title: Text(
               isConvertingWork
                   ? 'Convertire in ferie?'
                   : 'Impostare oggi come ferie?',
+              style: TextStyle(color: colors.onSurface),
             ),
             content: Text(
               isConvertingWork
@@ -323,6 +330,9 @@ class _HomeScreenState extends State<HomeScreen>
                       'verranno azzerati. Vuoi continuare?'
                   : 'La giornata di oggi verrà registrata come ferie. '
                       'Non verranno conteggiate ore lavorative.',
+              style: TextStyle(
+                color: colors.onSurfaceVariant,
+              ),
             ),
             actions: [
               TextButton(
@@ -390,6 +400,8 @@ class _HomeScreenState extends State<HomeScreen>
         _elapsed = Duration.zero;
       });
 
+      final colors = Theme.of(context).colorScheme;
+
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -397,18 +409,20 @@ class _HomeScreenState extends State<HomeScreen>
                 ? 'Giornata lavorativa convertita in ferie!'
                 : 'Oggi è stato registrato come giorno di ferie!',
           ),
-          backgroundColor: appGreen,
+          backgroundColor: colors.primary,
         ),
       );
     } catch (error) {
       if (!mounted) return;
+
+      final colors = Theme.of(context).colorScheme;
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
             'Errore durante l’inserimento delle ferie: $error',
           ),
-          backgroundColor: Colors.red,
+          backgroundColor: colors.inverseSurface,
         ),
       );
     } finally {
@@ -471,9 +485,9 @@ class _HomeScreenState extends State<HomeScreen>
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Giornata lavorativa salvata!'),
-          backgroundColor: appGreen,
+        SnackBar(
+          content: const Text('Giornata lavorativa salvata!'),
+          backgroundColor: Theme.of(context).colorScheme.primary,
         ),
       );
     } catch (error) {
@@ -483,10 +497,12 @@ class _HomeScreenState extends State<HomeScreen>
 
       _startTimer();
 
+      final colors = Theme.of(context).colorScheme;
+
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Errore durante il salvataggio: $error'),
-          backgroundColor: Colors.red,
+          backgroundColor: colors.inverseSurface,
         ),
       );
     } finally {
@@ -537,19 +553,35 @@ class _HomeScreenState extends State<HomeScreen>
   @override
   Widget build(BuildContext context) {
     if (_isLoading) {
-      return const Center(
-        child: CircularProgressIndicator(color: appGreen),
+      return Center(
+        child: CircularProgressIndicator(
+          color: Theme.of(context).colorScheme.primary,
+        ),
       );
     }
+
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
 
     final dynamicColor =
         BackgroundService.instance.dominantColor;
 
+    final cardColor = colors.surface;
+    final primaryText = colors.onSurface;
+    final secondaryText = colors.onSurfaceVariant;
+
+    final heroColor = isDark
+        ? const Color(0xFF142536)
+        : appGreen;
+
     final isRunning = _isWorking;
 
-    final actionColor = isRunning ? Colors.red : dynamicColor;
-    final actionText = isRunning ? 'Termina turno' : 'Inizia turno';
-    final actionIcon = isRunning ? Icons.stop : Icons.play_arrow;
+    final actionText =
+        isRunning ? 'Termina turno' : 'Inizia turno';
+
+    final actionIcon =
+        isRunning ? Icons.stop : Icons.play_arrow;
 
     return SafeArea(
       child: SingleChildScrollView(
@@ -564,29 +596,30 @@ class _HomeScreenState extends State<HomeScreen>
 
             const SizedBox(height: 28),
 
-            const Text(
+            Text(
               'Buongiorno!',
               style: TextStyle(
                 fontSize: 23,
                 fontWeight: FontWeight.bold,
-                color: appText,
+                color: primaryText,
               ),
             ),
 
             const SizedBox(height: 5),
 
-            const Text(
+            Text(
               'Pronto per iniziare la giornata?',
-              style: TextStyle(color: appGrey),
+              style: TextStyle(color: secondaryText),
             ),
 
             const SizedBox(height: 25),
 
+            // RIEPILOGO PRINCIPALE DEL TURNO
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(25),
               decoration: BoxDecoration(
-                color: dynamicColor,
+                color: heroColor,
                 borderRadius: BorderRadius.circular(24),
               ),
               child: Column(
@@ -648,7 +681,9 @@ class _HomeScreenState extends State<HomeScreen>
                       ),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Colors.white,
-                        foregroundColor: actionColor,
+                        foregroundColor: isDark
+                            ? const Color(0xFF142536)
+                            : appGreen,
                         padding: const EdgeInsets.symmetric(
                           vertical: 16,
                         ),
@@ -708,7 +743,9 @@ class _HomeScreenState extends State<HomeScreen>
                 Expanded(
                   child: SummaryCard(
                     title: 'Entrata',
-                    value: _isTodayHoliday ? 'Ferie' : _startFormatted,
+                    value: _isTodayHoliday
+                        ? 'Ferie'
+                        : _startFormatted,
                     subtitle: _isTodayHoliday
                         ? 'Giornata di ferie'
                         : 'Orario di ingresso',
@@ -723,7 +760,9 @@ class _HomeScreenState extends State<HomeScreen>
                 Expanded(
                   child: SummaryCard(
                     title: 'Uscita',
-                    value: _isTodayHoliday ? 'Ferie' : _endFormatted,
+                    value: _isTodayHoliday
+                        ? 'Ferie'
+                        : _endFormatted,
                     subtitle: _isTodayHoliday
                         ? 'Nessuna uscita'
                         : 'Orario di uscita',
@@ -737,7 +776,9 @@ class _HomeScreenState extends State<HomeScreen>
 
             SummaryCard(
               title: 'Ore lavorate',
-              value: _isTodayHoliday ? 'Ferie' : _formattedWorkedTime,
+              value: _isTodayHoliday
+                  ? 'Ferie'
+                  : _formattedWorkedTime,
               subtitle: _isTodayHoliday
                   ? 'Nessuna ora lavorativa conteggiata'
                   : _isWorking
@@ -748,17 +789,17 @@ class _HomeScreenState extends State<HomeScreen>
                   : Icons.access_time,
             ),
 
-            // RIQUADRO WORKTIME ASSISTANT
             const SizedBox(height: 25),
 
+            // WORKTIME ASSISTANT
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: cardColor,
                 borderRadius: BorderRadius.circular(20),
                 border: Border.all(
-                  color: dynamicColor.withAlpha(70),
+                  color: colors.outlineVariant,
                 ),
               ),
               child: Column(
@@ -774,14 +815,16 @@ class _HomeScreenState extends State<HomeScreen>
                         ),
                         child: Icon(
                           Icons.smart_toy_outlined,
-                          color: dynamicColor,
+                          color: isDark
+                              ? colors.primary
+                              : dynamicColor,
                           size: 28,
                         ),
                       ),
 
                       const SizedBox(width: 12),
 
-                      const Expanded(
+                      Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -790,15 +833,15 @@ class _HomeScreenState extends State<HomeScreen>
                               style: TextStyle(
                                 fontSize: 17,
                                 fontWeight: FontWeight.bold,
-                                color: appText,
+                                color: primaryText,
                               ),
                             ),
-                            SizedBox(height: 3),
+                            const SizedBox(height: 3),
                             Text(
                               'Il tuo assistente personale',
                               style: TextStyle(
                                 fontSize: 12,
-                                color: appGrey,
+                                color: secondaryText,
                               ),
                             ),
                           ],
@@ -809,11 +852,11 @@ class _HomeScreenState extends State<HomeScreen>
 
                   const SizedBox(height: 15),
 
-                  const Text(
+                  Text(
                     'Hai bisogno di aiuto con WorkTime? '
                     'Chiedimi qualcosa!',
                     style: TextStyle(
-                      color: appGrey,
+                      color: secondaryText,
                       fontSize: 14,
                     ),
                   ),
@@ -827,8 +870,8 @@ class _HomeScreenState extends State<HomeScreen>
                       icon: const Icon(Icons.chat_outlined),
                       label: const Text('Apri assistente'),
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: dynamicColor,
-                        foregroundColor: Colors.white,
+                        backgroundColor: colors.primary,
+                        foregroundColor: colors.onPrimary,
                         padding: const EdgeInsets.symmetric(
                           vertical: 14,
                         ),
@@ -844,82 +887,171 @@ class _HomeScreenState extends State<HomeScreen>
 
             const SizedBox(height: 25),
 
+            // ATTIVITA RECENTE
             const SectionTitle(title: 'Attività recente'),
 
             const SizedBox(height: 12),
 
             if (_isTodayHoliday)
+
+              // GIORNATA DI FERIE
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(18),
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: cardColor,
                   borderRadius: BorderRadius.circular(18),
-                ),
-                child: const Row(
-                  children: [
-                    Icon(
-                      Icons.beach_access,
-                      color: appGreen,
-                    ),
-                    SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        'Oggi sei in ferie!',
-                        style: TextStyle(
-                          color: appText,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    Text(
-                      'Ferie',
-                      style: TextStyle(
-                        color: appGreen,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ],
-                ),
-              )
-            else if (_startTime == null)
-              const EmptyState(
-                icon: Icons.work_outline,
-                title: 'Nessuna attività',
-                description:
-                    'Le tue giornate lavorative appariranno qui.',
-              )
-            else
-              Container(
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(
+                    color: colors.outlineVariant,
+                  ),
                 ),
                 child: Row(
                   children: [
-                    Icon(
-                      Icons.work_outline,
-                      color: dynamicColor,
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: colors.primary.withAlpha(25),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Icon(
+                        Icons.beach_access,
+                        color: colors.primary,
+                      ),
                     ),
 
                     const SizedBox(width: 12),
 
                     Expanded(
                       child: Text(
-                        '$_startFormatted - $_endFormatted',
-                        style: const TextStyle(
-                          color: appText,
+                        'Oggi sei in ferie!',
+                        style: TextStyle(
+                          color: primaryText,
                           fontWeight: FontWeight.w600,
+                          fontSize: 14,
                         ),
                       ),
                     ),
 
                     Text(
-                      _isWorking ? 'In corso' : _formattedWorkedTime,
+                      'Ferie',
                       style: TextStyle(
-                        color: dynamicColor,
+                        color: colors.primary,
                         fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ],
+                ),
+              )
+
+            else if (_startTime == null)
+
+              // NESSUNA ATTIVITA
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(22),
+                decoration: BoxDecoration(
+                  color: cardColor,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(
+                    color: colors.outlineVariant,
+                  ),
+                ),
+                child: Column(
+                  children: [
+                    Icon(
+                      Icons.work_off_outlined,
+                      size: 38,
+                      color: secondaryText,
+                    ),
+
+                    const SizedBox(height: 12),
+
+                    Text(
+                      'Nessuna attività',
+                      style: TextStyle(
+                        color: primaryText,
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+
+                    const SizedBox(height: 6),
+
+                    Text(
+                      'Le tue giornate lavorative appariranno qui.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: secondaryText,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ],
+                ),
+              )
+
+            else
+
+              // ATTIVITA LAVORATIVA
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: cardColor,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(
+                    color: colors.outlineVariant,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: colors.primary.withAlpha(25),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Icon(
+                        Icons.work_outline,
+                        color: colors.primary,
+                      ),
+                    ),
+
+                    const SizedBox(width: 12),
+
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Attività lavorativa',
+                            style: TextStyle(
+                              color: primaryText,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 14,
+                            ),
+                          ),
+
+                          const SizedBox(height: 5),
+
+                          Text(
+                            '$_startFormatted - $_endFormatted',
+                            style: TextStyle(
+                              color: secondaryText,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    Text(
+                      _isWorking
+                          ? 'In corso'
+                          : _formattedWorkedTime,
+                      style: TextStyle(
+                        color: colors.primary,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
                       ),
                     ),
                   ],

@@ -20,7 +20,6 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
   DateTime _selectedMonth = DateTime.now();
 
   List<WorkDay> _allDays = [];
-
   Map<String, String> _comments = {};
 
   Timer? _refreshTimer;
@@ -89,10 +88,12 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
   void _showMessage(String message, {bool error = false}) {
     if (!mounted) return;
 
+    final colors = Theme.of(context).colorScheme;
+
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(message),
-        backgroundColor: error ? Colors.red : appGreen,
+        backgroundColor: error ? colors.error : colors.primary,
       ),
     );
   }
@@ -313,8 +314,6 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
         '${time.minute.toString().padLeft(2, '0')}';
   }
 
-  // Aggiunge o modifica un commento.
-  // Il controller viene gestito dal dialogo dedicato.
   Future<void> _editComment(WorkDay day) async {
     if (day.id == null || day.isHoliday || day.isInProgress) {
       return;
@@ -351,7 +350,6 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
     }
   }
 
-  // Elimina una giornata di lavoro o di ferie.
   Future<void> _deleteDay(WorkDay day) async {
     if (day.id == null || day.isInProgress) return;
 
@@ -389,9 +387,7 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
 
     try {
       await DatabaseService.instance.deleteWorkDay(day.id!);
-
       await CommentsService.instance.deleteComment(day.id!);
-
       await _loadDays();
 
       if (!mounted) return;
@@ -613,6 +609,8 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
       builder: (dialogContext) {
         return StatefulBuilder(
           builder: (context, setDialogState) {
+            final colors = Theme.of(context).colorScheme;
+
             Future<void> chooseDate() async {
               final picked = await showDatePicker(
                 context: context,
@@ -743,21 +741,21 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
                       },
                     ),
                     const SizedBox(height: 8),
-                    const Text(
+                    Text(
                       'La pausa iniziale viene presa dalle '
                       'Impostazioni. Puoi modificarla anche '
                       'per questa giornata.',
                       style: TextStyle(
                         fontSize: 12,
-                        color: appGrey,
+                        color: colors.onSurfaceVariant,
                       ),
                     ),
                     if (errorMessage != null) ...[
                       const SizedBox(height: 12),
                       Text(
                         errorMessage!,
-                        style: const TextStyle(
-                          color: Colors.red,
+                        style: TextStyle(
+                          color: colors.error,
                           fontSize: 13,
                         ),
                       ),
@@ -845,7 +843,6 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
       },
     );
 
-    // Il controller viene eliminato dopo la chiusura del dialogo.
     breakController.dispose();
 
     if (result == true) {
@@ -965,9 +962,23 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+
+    final weekCardColor = isDark
+        ? const Color(0xFF1B2933)
+        : const Color(0xFFF5F7F6);
+
+    final progressBackground = isDark
+        ? const Color(0xFF344653)
+        : const Color(0xFFE2EAE5);
+
     if (_isLoading) {
-      return const Center(
-        child: CircularProgressIndicator(color: appGreen),
+      return Center(
+        child: CircularProgressIndicator(
+          color: colors.primary,
+        ),
       );
     }
 
@@ -978,14 +989,15 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(
+              Icon(
                 Icons.error_outline,
                 size: 45,
-                color: Colors.red,
+                color: colors.error,
               ),
               const SizedBox(height: 12),
-              const Text(
+              Text(
                 'Errore nel caricamento del riepilogo',
+                style: TextStyle(color: colors.onSurface),
               ),
               const SizedBox(height: 12),
               FilledButton(
@@ -1005,7 +1017,7 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
 
     return SafeArea(
       child: RefreshIndicator(
-        color: appGreen,
+        color: colors.primary,
         onRefresh: _loadDays,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
@@ -1024,35 +1036,38 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
                 vertical: 8,
               ),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: colors.surface,
                 borderRadius: BorderRadius.circular(18),
+                border: Border.all(
+                  color: colors.outlineVariant,
+                ),
               ),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   IconButton(
                     onPressed: () => _changeMonth(-1),
-                    icon: const Icon(
+                    icon: Icon(
                       Icons.chevron_left,
-                      color: appGreen,
+                      color: colors.primary,
                     ),
                   ),
                   Flexible(
                     child: Text(
                       _formattedMonth,
                       textAlign: TextAlign.center,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 17,
                         fontWeight: FontWeight.bold,
-                        color: appText,
+                        color: colors.onSurface,
                       ),
                     ),
                   ),
                   IconButton(
                     onPressed: () => _changeMonth(1),
-                    icon: const Icon(
+                    icon: Icon(
                       Icons.chevron_right,
-                      color: appGreen,
+                      color: colors.primary,
                     ),
                   ),
                 ],
@@ -1112,7 +1127,7 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
 
             const SizedBox(height: 28),
 
-            const SectionTitle(
+            SectionTitle(
               title: 'Andamento settimanale',
             ),
 
@@ -1195,8 +1210,7 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
                           horizontal: 4,
                         ),
                         child: Column(
-                          crossAxisAlignment:
-                              CrossAxisAlignment.start,
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Row(
                               mainAxisAlignment:
@@ -1209,17 +1223,16 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
                                         isExpanded
                                             ? Icons.keyboard_arrow_down
                                             : Icons.keyboard_arrow_right,
-                                        color: appGreen,
+                                        color: colors.primary,
                                         size: 20,
                                       ),
                                       const SizedBox(width: 6),
                                       Flexible(
                                         child: Text(
                                           'Settimana ${index + 1} ($range)',
-                                          style: const TextStyle(
-                                            color: appText,
-                                            fontWeight:
-                                                FontWeight.w500,
+                                          style: TextStyle(
+                                            color: colors.onSurface,
+                                            fontWeight: FontWeight.w600,
                                           ),
                                         ),
                                       ),
@@ -1228,8 +1241,8 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
                                 ),
                                 Text(
                                   _formatDuration(minutes),
-                                  style: const TextStyle(
-                                    color: appGreen,
+                                  style: TextStyle(
+                                    color: colors.primary,
                                     fontWeight: FontWeight.bold,
                                   ),
                                 ),
@@ -1260,8 +1273,8 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
                                     const EdgeInsets.only(left: 30),
                                 child: Text(
                                   'Ferie: $holidayCount',
-                                  style: const TextStyle(
-                                    color: Colors.teal,
+                                  style: TextStyle(
+                                    color: colors.tertiary,
                                     fontSize: 12,
                                     fontWeight: FontWeight.bold,
                                   ),
@@ -1277,11 +1290,10 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
                               child: LinearProgressIndicator(
                                 value: progress,
                                 minHeight: 10,
-                                backgroundColor:
-                                    const Color(0xFFE2EAE5),
+                                backgroundColor: progressBackground,
                                 valueColor:
-                                    const AlwaysStoppedAnimation<Color>(
-                                  appGreen,
+                                    AlwaysStoppedAnimation<Color>(
+                                  colors.primary,
                                 ),
                               ),
                             ),
@@ -1296,9 +1308,12 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
                         margin: const EdgeInsets.only(top: 10),
                         padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFF5F7F6),
+                          color: weekCardColor,
                           borderRadius:
                               BorderRadius.circular(14),
+                          border: Border.all(
+                            color: colors.outlineVariant,
+                          ),
                         ),
                         child: Column(
                           children: weekDays.map((item) {
@@ -1335,20 +1350,20 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
                                       width: 65,
                                       child: Text(
                                         _formatDate(day),
-                                        style: const TextStyle(
-                                          color: appText,
+                                        style: TextStyle(
+                                          color: colors.onSurface,
                                           fontWeight:
-                                              FontWeight.w500,
+                                              FontWeight.w600,
                                         ),
                                       ),
                                     ),
 
                                     Expanded(
                                       child: isHoliday
-                                          ? const Text(
+                                          ? Text(
                                               'FERIE',
                                               style: TextStyle(
-                                                color: Colors.teal,
+                                                color: colors.tertiary,
                                                 fontSize: 13,
                                                 fontWeight:
                                                     FontWeight.bold,
@@ -1362,9 +1377,8 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
                                                     Text(
                                                       '${shift.startTime} - '
                                                       '${shift.endTime}',
-                                                      style:
-                                                          const TextStyle(
-                                                        color: appText,
+                                                      style: TextStyle(
+                                                        color: colors.onSurface,
                                                         fontSize: 13,
                                                       ),
                                                     ),
@@ -1376,9 +1390,8 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
                                                         maxLines: 2,
                                                         overflow:
                                                             TextOverflow.ellipsis,
-                                                        style:
-                                                            const TextStyle(
-                                                          color: appGrey,
+                                                        style: TextStyle(
+                                                          color: colors.onSurfaceVariant,
                                                           fontSize: 11,
                                                           fontStyle:
                                                               FontStyle.italic,
@@ -1387,10 +1400,10 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
                                                     ],
                                                   ],
                                                 )
-                                              : const Text(
+                                              : Text(
                                                   'Aggiungi giornata',
                                                   style: TextStyle(
-                                                    color: appGrey,
+                                                    color: colors.onSurfaceVariant,
                                                     fontSize: 12,
                                                   ),
                                                 ),
@@ -1405,22 +1418,22 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
                                             _formatDuration(
                                               shift.workedMinutes,
                                             ),
-                                            style: const TextStyle(
-                                              color: appGreen,
+                                            style: TextStyle(
+                                              color: colors.primary,
                                               fontWeight:
                                                   FontWeight.bold,
                                             ),
                                           )
                                         else if (isHoliday)
-                                          const Icon(
+                                          Icon(
                                             Icons.beach_access,
-                                            color: Colors.teal,
+                                            color: colors.tertiary,
                                             size: 19,
                                           )
                                         else
-                                          const Icon(
+                                          Icon(
                                             Icons.add_circle_outline,
-                                            color: appGreen,
+                                            color: colors.primary,
                                             size: 19,
                                           ),
 
@@ -1461,16 +1474,16 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: const Color(0xFFE8F1EC),
+                color: colors.secondaryContainer,
                 borderRadius: BorderRadius.circular(16),
               ),
-              child: const Row(
+              child: Row(
                 children: [
                   Icon(
                     Icons.info_outline,
-                    color: appGreen,
+                    color: colors.onSecondaryContainer,
                   ),
-                  SizedBox(width: 12),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: Text(
                       'Tocca una settimana per vedere i giorni. '
@@ -1479,7 +1492,7 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
                       'un commento oppure eliminare una registrazione. '
                       'Gli straordinari sono indicati in arancione.',
                       style: TextStyle(
-                        color: appText,
+                        color: colors.onSecondaryContainer,
                         fontSize: 13,
                       ),
                     ),
@@ -1504,8 +1517,6 @@ class _DayWithShift {
   });
 }
 
-// Dialogo dedicato ai commenti.
-// Il controller viene creato e distrutto insieme al dialogo.
 class _CommentDialog extends StatefulWidget {
   final String dateLabel;
   final String initialComment;

@@ -64,23 +64,25 @@ class _HistoryScreenState extends State<HistoryScreen> {
   Future<void> _deleteDay(WorkDay day) async {
     if (day.id == null) return;
 
+    final colors = Theme.of(context).colorScheme;
+
     final confirm = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         title: const Text('Eliminare la giornata?'),
         content: const Text(
           'Vuoi davvero eliminare questa giornata dalla cronologia?',
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => Navigator.pop(dialogContext, false),
             child: const Text('Annulla'),
           ),
           TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: Text(
               'Elimina',
-              style: TextStyle(color: Colors.red),
+              style: TextStyle(color: colors.error),
             ),
           ),
         ],
@@ -96,10 +98,12 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
       await _loadDays();
 
+      if (!mounted) return;
+
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Giornata eliminata'),
-          backgroundColor: appGreen,
+        SnackBar(
+          content: const Text('Giornata eliminata'),
+          backgroundColor: colors.primary,
         ),
       );
     } catch (error) {
@@ -108,7 +112,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Errore durante l’eliminazione: $error'),
-          backgroundColor: Colors.red,
+          backgroundColor: colors.error,
         ),
       );
     }
@@ -132,40 +136,47 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+
     return Scaffold(
-      backgroundColor: appBackground,
+      backgroundColor: colors.surface,
+
       appBar: AppBar(
-        backgroundColor: appBackground,
-        title: const Text(
+        backgroundColor: colors.surface,
+        foregroundColor: colors.onSurface,
+        elevation: 0,
+        title: Text(
           'Cronologia',
           style: TextStyle(
             fontWeight: FontWeight.bold,
-            color: appText,
+            color: colors.onSurface,
           ),
         ),
       ),
+
       body: RefreshIndicator(
+        color: colors.primary,
         onRefresh: _loadDays,
         child: _isLoading
             ? const Center(
-                child: CircularProgressIndicator(color: appGreen),
+                child: CircularProgressIndicator(),
               )
             : _days.isEmpty
                 ? ListView(
                     physics: const AlwaysScrollableScrollPhysics(),
-                    children: const [
-                      SizedBox(height: 180),
+                    children: [
+                      const SizedBox(height: 180),
                       Icon(
                         Icons.history,
                         size: 65,
-                        color: appGrey,
+                        color: colors.onSurfaceVariant,
                       ),
-                      SizedBox(height: 15),
+                      const SizedBox(height: 15),
                       Center(
                         child: Text(
                           'Nessuna giornata registrata',
                           style: TextStyle(
-                            color: appGrey,
+                            color: colors.onSurfaceVariant,
                             fontSize: 16,
                           ),
                         ),
@@ -178,11 +189,12 @@ class _HistoryScreenState extends State<HistoryScreen> {
                     children: [
                       Text(
                         '${_days.length} giornate registrate',
-                        style: const TextStyle(
-                          color: appGrey,
+                        style: TextStyle(
+                          color: colors.onSurfaceVariant,
                           fontSize: 14,
                         ),
                       ),
+
                       const SizedBox(height: 18),
 
                       ..._days.map(
@@ -202,6 +214,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
   }
 }
 
+// SINGOLA GIORNATA DELLA CRONOLOGIA
+
 class _HistoryItem extends StatelessWidget {
   final WorkDay day;
   final VoidCallback onTap;
@@ -215,72 +229,91 @@ class _HistoryItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+
     final isHoliday = day.isHoliday;
     final isInProgress = day.isInProgress;
 
+    final iconColor = isHoliday
+        ? Colors.orange
+        : colors.primary;
+
+    final iconBackground = iconColor.withValues(alpha: 0.12);
+
     return Material(
-      color: Colors.white,
+      color: colors.surfaceContainerLow,
       borderRadius: BorderRadius.circular(18),
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(18),
-        child: Padding(
+        child: Container(
           padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: colors.outlineVariant,
+            ),
+          ),
           child: Row(
             children: [
+              // ICONA DELLA GIORNATA
               Container(
                 width: 48,
                 height: 48,
                 decoration: BoxDecoration(
-                  color: isHoliday
-                      ? Colors.orange.withValues(alpha: 0.12)
-                      : appGreen.withValues(alpha: 0.12),
+                  color: iconBackground,
                   borderRadius: BorderRadius.circular(14),
                 ),
                 child: Icon(
                   isHoliday
                       ? Icons.beach_access
                       : Icons.work_outline,
-                  color: isHoliday ? Colors.orange : appGreen,
+                  color: iconColor,
                   size: 25,
                 ),
               ),
 
               const SizedBox(width: 14),
 
+              // INFORMAZIONI DELLA GIORNATA
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       day.formattedDate,
-                      style: const TextStyle(
-                        color: appText,
+                      style: TextStyle(
+                        color: colors.onSurface,
                         fontWeight: FontWeight.bold,
                         fontSize: 15,
                       ),
                     ),
+
                     const SizedBox(height: 5),
+
                     Text(
                       isHoliday
                           ? 'Ferie'
                           : isInProgress
                               ? 'Turno in corso'
                               : '${day.startTime} - ${day.endTime}',
-                      style: const TextStyle(
-                        color: appGrey,
+                      style: TextStyle(
+                        color: colors.onSurfaceVariant,
                         fontSize: 13,
                       ),
                     ),
+
                     const SizedBox(height: 5),
+
                     Text(
                       isHoliday
                           ? 'Giornata di ferie'
                           : isInProgress
                               ? 'In lavorazione'
                               : 'Pausa: ${day.breakMinutes} minuti',
-                      style: const TextStyle(
-                        color: appGrey,
+                      style: TextStyle(
+                        color: colors.onSurfaceVariant,
                         fontSize: 12,
                       ),
                     ),
@@ -288,18 +321,23 @@ class _HistoryItem extends StatelessWidget {
                 ),
               ),
 
+              // ORE E PULSANTE ELIMINAZIONE
               Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Text(
                     isHoliday ? 'FERIE' : day.formattedHours,
                     style: TextStyle(
-                      color: isHoliday ? Colors.orange : appGreen,
+                      color: isHoliday
+                          ? Colors.orange
+                          : colors.primary,
                       fontWeight: FontWeight.bold,
                       fontSize: 14,
                     ),
                   ),
+
                   const SizedBox(height: 8),
+
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -309,6 +347,7 @@ class _HistoryItem extends StatelessWidget {
                           color: Colors.deepOrange,
                           size: 17,
                         ),
+
                       IconButton(
                         onPressed: onDelete,
                         icon: const Icon(
@@ -327,9 +366,9 @@ class _HistoryItem extends StatelessWidget {
 
               const SizedBox(width: 5),
 
-              const Icon(
+              Icon(
                 Icons.chevron_right,
-                color: appGrey,
+                color: colors.onSurfaceVariant,
               ),
             ],
           ),

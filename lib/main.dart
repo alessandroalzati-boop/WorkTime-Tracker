@@ -5,12 +5,17 @@ import 'screens/home_screen.dart';
 import 'screens/hystory_screen.dart';
 import 'screens/monthly_screens.dart';
 import 'screens/settings_screen.dart';
-import 'services/background_service.dart';
-import 'widgets/app_widgets.dart';
 
-void main() {
+import 'services/background_service.dart';
+import 'services/theme_service.dart';
+
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  await ThemeService.instance.loadTheme();
+
   BackgroundService.instance.loadBackground();
+
   runApp(const WorkTimeApp());
 }
 
@@ -20,21 +25,25 @@ class WorkTimeApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
-      animation: BackgroundService.instance,
+      animation: ThemeService.instance,
       builder: (context, _) {
-        final dynamicColor = BackgroundService.instance.dominantColor;
+        return AnimatedBuilder(
+          animation: BackgroundService.instance,
+          builder: (context, _) {
+            final dynamicColor =
+                BackgroundService.instance.dominantColor;
 
-        return MaterialApp(
-          title: 'WorkTime',
-          debugShowCheckedModeBanner: false,
-          theme: ThemeData(
-            colorScheme: ColorScheme.fromSeed(
-              seedColor: dynamicColor,
-            ),
-            scaffoldBackgroundColor: appBackground,
-            useMaterial3: true,
-          ),
-          home: const MainNavigation(),
+            return MaterialApp(
+              title: 'WorkTime',
+              debugShowCheckedModeBanner: false,
+
+              theme: ThemeService.lightTheme(dynamicColor),
+              darkTheme: ThemeService.darkTheme(dynamicColor),
+              themeMode: ThemeService.instance.themeMode,
+
+              home: const MainNavigation(),
+            );
+          },
         );
       },
     );
@@ -69,22 +78,26 @@ class _MainNavigationState extends State<MainNavigation> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+
     return AnimatedBuilder(
       animation: BackgroundService.instance,
       builder: (context, _) {
         final bgImage = BackgroundService.instance.imageBytes;
-        final dynamicColor = BackgroundService.instance.dominantColor;
 
         return Scaffold(
           body: Container(
             decoration: BoxDecoration(
-              color: appBackground,
+              color: theme.scaffoldBackgroundColor,
               image: bgImage != null
                   ? DecorationImage(
                       image: MemoryImage(bgImage),
                       fit: BoxFit.cover,
                       colorFilter: ColorFilter.mode(
-                        Colors.white.withAlpha(200),
+                        isDark
+                            ? Colors.black.withAlpha(100)
+                            : Colors.white.withAlpha(200),
                         BlendMode.dstATop,
                       ),
                     )
@@ -96,9 +109,10 @@ class _MainNavigationState extends State<MainNavigation> {
           bottomNavigationBar: BottomNavigationBar(
             currentIndex: _currentIndex,
             onTap: _selectTab,
-            backgroundColor: dynamicColor,
-            selectedItemColor: Colors.white,
-            unselectedItemColor: Colors.white70,
+            backgroundColor: theme.colorScheme.surface,
+            selectedItemColor: theme.colorScheme.primary,
+            unselectedItemColor:
+                theme.colorScheme.onSurfaceVariant,
             type: BottomNavigationBarType.fixed,
             items: const [
               BottomNavigationBarItem(

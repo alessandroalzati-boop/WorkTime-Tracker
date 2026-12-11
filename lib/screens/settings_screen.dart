@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import '../services/notification_settings.dart';
 import '../services/background_service.dart';
 import '../services/profile_services.dart';
+import '../services/theme_service.dart';
 import '../widgets/app_widgets.dart';
 import 'schedule_screen.dart';
 import 'support_center_screen.dart';
@@ -53,6 +54,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       builder: (dialogContext) {
         return StatefulBuilder(
           builder: (context, setDialogState) {
+            final theme = Theme.of(context);
+
             return AlertDialog(
               title: const Text('Avvisami dopo'),
               content: Column(
@@ -60,10 +63,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 children: [
                   Text(
                     '$selectedHours ore',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 28,
                       fontWeight: FontWeight.bold,
-                      color: appGreen,
+                      color: theme.colorScheme.primary,
                     ),
                   ),
                   const SizedBox(height: 8),
@@ -73,18 +76,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     max: 12,
                     divisions: 11,
                     label: '$selectedHours ore',
-                    activeColor: appGreen,
+                    activeColor: theme.colorScheme.primary,
                     onChanged: (value) {
                       setDialogState(() {
                         selectedHours = value.round();
                       });
                     },
                   ),
-                  const Text(
+                  Text(
                     'Riceverai una notifica se il turno è ancora '
                     'in corso dopo questo tempo.',
                     textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 12, color: appGrey),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
                   ),
                 ],
               ),
@@ -109,11 +115,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
     await NotificationSettings.setHours(result);
 
+    if (!mounted) return;
+
     setState(() {
       _notificationHours = result;
     });
 
-    if (!mounted) return;
     _showMessage('Avviso impostato a $result ore');
   }
 
@@ -135,6 +142,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       builder: (dialogContext) {
         return StatefulBuilder(
           builder: (context, setDialogState) {
+            final theme = Theme.of(context);
+
             return AlertDialog(
               title: const Text('Ore giornaliere standard'),
               content: Column(
@@ -142,10 +151,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 children: [
                   Text(
                     '$selectedHours ore',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 28,
                       fontWeight: FontWeight.bold,
-                      color: appGreen,
+                      color: theme.colorScheme.primary,
                     ),
                   ),
                   Slider(
@@ -154,18 +163,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     max: 12,
                     divisions: 11,
                     label: '$selectedHours ore',
-                    activeColor: appGreen,
+                    activeColor: theme.colorScheme.primary,
                     onChanged: (value) {
                       setDialogState(() {
                         selectedHours = value.round();
                       });
                     },
                   ),
-                  const Text(
+                  Text(
                     'Tutto ciò che supera questo limite verrà '
                     'conteggiato come straordinario.',
                     textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 12, color: appGrey),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
                   ),
                 ],
               ),
@@ -190,11 +202,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
     await NotificationSettings.setDailyHours(result);
 
+    if (!mounted) return;
+
     setState(() {
       _dailyHours = result;
     });
 
     _showMessage('Ore giornaliere impostate a $result ore');
+  }
+
+  Future<void> _changeTheme(ThemeMode mode) async {
+    await ThemeService.instance.setTheme(mode);
+
+    if (!mounted) return;
+
+    final message = switch (mode) {
+      ThemeMode.light => 'Tema chiaro attivato',
+      ThemeMode.dark => 'Tema scuro Midnight Pro attivato',
+      ThemeMode.system => 'Tema automatico attivato',
+    };
+
+    _showMessage(message);
   }
 
   Future<void> _selectBackground() async {
@@ -260,7 +288,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       },
     );
 
-    if (confirm != true) return;
+    if (confirm != true || !mounted) return;
 
     try {
       await BackgroundService.instance.removeBackground();
@@ -337,7 +365,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       },
     );
 
-    if (confirm != true) return;
+    if (confirm != true || !mounted) return;
 
     try {
       await ProfileService.instance.removeProfileImage();
@@ -359,7 +387,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final backgroundImage = BackgroundService.instance.imageBytes;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
 
     return SafeArea(
       child: ListView(
@@ -372,6 +401,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
           const SizedBox(height: 25),
 
+          // PROFILO
           AnimatedBuilder(
             animation: ProfileService.instance,
             builder: (context, _) {
@@ -381,21 +411,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
               return Container(
                 padding: const EdgeInsets.all(20),
                 decoration: BoxDecoration(
-                  color: appGreen,
+                  color: colors.primary,
                   borderRadius: BorderRadius.circular(20),
                 ),
                 child: Row(
                   children: [
                     CircleAvatar(
                       radius: 30,
-                      backgroundColor: Colors.white,
+                      backgroundColor: colors.surface,
                       backgroundImage: profileImage != null
                           ? MemoryImage(profileImage)
                           : null,
                       child: profileImage == null
-                          ? const Icon(
+                          ? Icon(
                               Icons.person,
-                              color: appGreen,
+                              color: colors.primary,
                               size: 34,
                             )
                           : null,
@@ -466,7 +496,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   icon: const Icon(Icons.delete_outline),
                   label: const Text('Rimuovi foto profilo'),
                   style: TextButton.styleFrom(
-                    foregroundColor: Colors.red,
+                    foregroundColor: colors.error,
                   ),
                 ),
               );
@@ -475,6 +505,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
           const SizedBox(height: 18),
 
+          // ASPETTO
+          const SectionTitle(title: 'Aspetto dell’app'),
+          const SizedBox(height: 10),
+
+          _ThemeSelector(
+            onThemeChanged: _changeTheme,
+          ),
+
+          const SizedBox(height: 20),
+
+          // PREFERENZE
           const SectionTitle(title: 'Preferenze'),
           const SizedBox(height: 10),
 
@@ -514,24 +555,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 _isLoadingDailyHours ? null : _showDailyHoursDialog,
           ),
 
+          // SFONDO PERSONALIZZATO
           Container(
             margin: const EdgeInsets.only(bottom: 12),
             padding: const EdgeInsets.all(17),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: colors.surface,
               borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: colors.outlineVariant,
+              ),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Row(
+                Row(
                   children: [
                     Icon(
                       Icons.wallpaper_outlined,
-                      color: appGreen,
+                      color: colors.primary,
                       size: 25,
                     ),
-                    SizedBox(width: 12),
+                    const SizedBox(width: 12),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -539,15 +584,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           Text(
                             'Sfondo personalizzato',
                             style: TextStyle(
-                              color: appText,
+                              color: colors.onSurface,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
-                          SizedBox(height: 3),
+                          const SizedBox(height: 3),
                           Text(
                             'Scegli una fotografia dal dispositivo',
                             style: TextStyle(
-                              color: appGrey,
+                              color: colors.onSurfaceVariant,
                               fontSize: 12,
                             ),
                           ),
@@ -557,24 +602,42 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ],
                 ),
 
-                if (backgroundImage != null) ...[
-                  const SizedBox(height: 16),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(14),
-                    child: Image.memory(
-                      backgroundImage,
-                      width: double.infinity,
-                      height: 150,
-                      fit: BoxFit.cover,
-                      gaplessPlayback: true,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Sfondo attualmente selezionato',
-                    style: TextStyle(color: appGrey, fontSize: 12),
-                  ),
-                ],
+                AnimatedBuilder(
+                  animation: BackgroundService.instance,
+                  builder: (context, _) {
+                    final backgroundImage =
+                        BackgroundService.instance.imageBytes;
+
+                    if (backgroundImage == null) {
+                      return const SizedBox.shrink();
+                    }
+
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const SizedBox(height: 16),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(14),
+                          child: Image.memory(
+                            backgroundImage,
+                            width: double.infinity,
+                            height: 150,
+                            fit: BoxFit.cover,
+                            gaplessPlayback: true,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          'Sfondo attualmente selezionato',
+                          style: TextStyle(
+                            color: colors.onSurfaceVariant,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                ),
 
                 const SizedBox(height: 16),
 
@@ -599,37 +662,49 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           : 'Seleziona immagine',
                     ),
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: appGreen,
-                      foregroundColor: Colors.white,
+                      backgroundColor: colors.primary,
+                      foregroundColor: colors.onPrimary,
                       padding: const EdgeInsets.symmetric(vertical: 13),
                     ),
                   ),
                 ),
 
-                if (backgroundImage != null) ...[
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: _isPickingBackground
-                          ? null
-                          : _removeBackground,
-                      icon: const Icon(Icons.restore),
-                      label: const Text(
-                        'Ripristina sfondo originale',
-                      ),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: appGreen,
-                      ),
-                    ),
-                  ),
-                ],
+                AnimatedBuilder(
+                  animation: BackgroundService.instance,
+                  builder: (context, _) {
+                    if (BackgroundService.instance.imageBytes == null) {
+                      return const SizedBox.shrink();
+                    }
+
+                    return Column(
+                      children: [
+                        const SizedBox(height: 8),
+                        SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton.icon(
+                            onPressed: _isPickingBackground
+                                ? null
+                                : _removeBackground,
+                            icon: const Icon(Icons.restore),
+                            label: const Text(
+                              'Ripristina sfondo originale',
+                            ),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: colors.primary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                ),
               ],
             ),
           ),
 
           const SizedBox(height: 25),
 
+          // INFORMAZIONI
           const SectionTitle(title: 'Informazioni'),
           const SizedBox(height: 10),
 
@@ -648,7 +723,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             },
           ),
 
-          // NUOVO CENTRO ASSISTENZA
           _SettingsTile(
             icon: Icons.support_agent,
             title: 'Centro Assistenza',
@@ -668,18 +742,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
             title: 'Dati e archivio',
             subtitle: 'Gestione delle registrazioni',
             onTap: () {
-              _showMessage(
-                'Archivio locale',
-              );
+              _showMessage('Archivio locale');
             },
           ),
 
           const SizedBox(height: 25),
 
-          const Center(
+          Center(
             child: Text(
               'WorkTime v1.0.0',
-              style: TextStyle(color: appGrey, fontSize: 12),
+              style: TextStyle(
+                color: colors.onSurfaceVariant,
+                fontSize: 12,
+              ),
             ),
           ),
         ],
@@ -687,6 +762,132 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 }
+
+// SELETTORE DEL TEMA
+
+class _ThemeSelector extends StatelessWidget {
+  final ValueChanged<ThemeMode> onThemeChanged;
+
+  const _ThemeSelector({
+    required this.onThemeChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+
+    return AnimatedBuilder(
+      animation: ThemeService.instance,
+      builder: (context, _) {
+        final selectedTheme = ThemeService.instance.themeMode;
+
+        return Material(
+          color: colors.surface,
+          borderRadius: BorderRadius.circular(18),
+          clipBehavior: Clip.antiAlias,
+          child: Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: colors.outlineVariant,
+              ),
+            ),
+            child: Column(
+              children: [
+                RadioListTile<ThemeMode>(
+                  value: ThemeMode.light,
+                  groupValue: selectedTheme,
+                  activeColor: colors.primary,
+                  secondary: Icon(
+                    Icons.light_mode_outlined,
+                    color: colors.primary,
+                  ),
+                  title: Text(
+                    'Chiaro',
+                    style: TextStyle(color: colors.onSurface),
+                  ),
+                  subtitle: Text(
+                    'Nature Light',
+                    style: TextStyle(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                  onChanged: (value) {
+                    if (value != null) {
+                      onThemeChanged(value);
+                    }
+                  },
+                ),
+
+                Divider(
+                  height: 1,
+                  color: colors.outlineVariant,
+                ),
+
+                RadioListTile<ThemeMode>(
+                  value: ThemeMode.dark,
+                  groupValue: selectedTheme,
+                  activeColor: colors.primary,
+                  secondary: Icon(
+                    Icons.dark_mode_outlined,
+                    color: colors.primary,
+                  ),
+                  title: Text(
+                    'Scuro',
+                    style: TextStyle(color: colors.onSurface),
+                  ),
+                  subtitle: Text(
+                    'Midnight Pro',
+                    style: TextStyle(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                  onChanged: (value) {
+                    if (value != null) {
+                      onThemeChanged(value);
+                    }
+                  },
+                ),
+
+                Divider(
+                  height: 1,
+                  color: colors.outlineVariant,
+                ),
+
+                RadioListTile<ThemeMode>(
+                  value: ThemeMode.system,
+                  groupValue: selectedTheme,
+                  activeColor: colors.primary,
+                  secondary: Icon(
+                    Icons.brightness_auto_outlined,
+                    color: colors.primary,
+                  ),
+                  title: Text(
+                    'Automatico',
+                    style: TextStyle(color: colors.onSurface),
+                  ),
+                  subtitle: Text(
+                    'Segui le impostazioni del dispositivo',
+                    style: TextStyle(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                  onChanged: (value) {
+                    if (value != null) {
+                      onThemeChanged(value);
+                    }
+                  },
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+// WIDGET DELLE IMPOSTAZIONI
 
 class _SettingsTile extends StatelessWidget {
   final IconData icon;
@@ -703,34 +904,50 @@ class _SettingsTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-      ),
       child: Material(
-        type: MaterialType.transparency,
+        color: colors.surface,
         borderRadius: BorderRadius.circular(16),
-        child: ListTile(
-          onTap: onTap,
-          contentPadding:
-              const EdgeInsets.symmetric(horizontal: 17, vertical: 5),
-          leading: Icon(icon, color: appGreen, size: 24),
-          title: Text(
-            title,
-            style: const TextStyle(
-              color: appText,
-              fontWeight: FontWeight.w600,
+        clipBehavior: Clip.antiAlias,
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: colors.outlineVariant,
             ),
           ),
-          subtitle: Text(
-            subtitle,
-            style: const TextStyle(color: appGrey, fontSize: 12),
-          ),
-          trailing: const Icon(
-            Icons.chevron_right,
-            color: appGrey,
+          child: ListTile(
+            onTap: onTap,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 17,
+              vertical: 5,
+            ),
+            leading: Icon(
+              icon,
+              color: colors.primary,
+              size: 24,
+            ),
+            title: Text(
+              title,
+              style: TextStyle(
+                color: colors.onSurface,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            subtitle: Text(
+              subtitle,
+              style: TextStyle(
+                color: colors.onSurfaceVariant,
+                fontSize: 12,
+              ),
+            ),
+            trailing: Icon(
+              Icons.chevron_right,
+              color: colors.onSurfaceVariant,
+            ),
           ),
         ),
       ),

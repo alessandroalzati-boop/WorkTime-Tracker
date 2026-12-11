@@ -16,13 +16,16 @@ class AssistantChatScreen extends StatefulWidget {
       _AssistantChatScreenState();
 }
 
-class _AssistantChatScreenState extends State<AssistantChatScreen> {
+class _AssistantChatScreenState
+    extends State<AssistantChatScreen> {
   final TextEditingController _messageController =
       TextEditingController();
 
-  final ScrollController _scrollController = ScrollController();
+  final ScrollController _scrollController =
+      ScrollController();
 
-  final AssistantService _assistantService = AssistantService();
+  final AssistantService _assistantService =
+      AssistantService();
 
   final List<Map<String, dynamic>> _messages = [
     {
@@ -36,18 +39,15 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
     },
   ];
 
-  // Riconosce quale sezione aprire in base alla domanda.
   int? _getNavigationIndex(String question) {
     final text = question.toLowerCase();
 
-    // Home
     if (text.contains('home') ||
         text.contains('pagina iniziale') ||
         text.contains('schermata principale')) {
       return 0;
     }
 
-    // Storico
     if (text.contains('storico') ||
         text.contains('giornate precedenti') ||
         text.contains('giorni lavorati') ||
@@ -56,7 +56,6 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
       return 1;
     }
 
-    // Mensile
     if (text.contains('mensile') ||
         text.contains('riepilogo') ||
         text.contains('ore del mese') ||
@@ -65,7 +64,6 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
       return 2;
     }
 
-    // Impostazioni
     if (text.contains('impostazioni') ||
         text.contains('orario') ||
         text.contains('orari') ||
@@ -95,10 +93,7 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
   }
 
   void _openSection(int index) {
-    // Torna alla navigazione principale.
     Navigator.pop(context);
-
-    // Seleziona la sezione richiesta.
     widget.onNavigateToTab(index);
   }
 
@@ -146,8 +141,34 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+
+    // Colori dinamici della chatbot.
+    final backgroundColor = theme.scaffoldBackgroundColor;
+
+    final assistantBubbleColor = isDark
+        ? const Color(0xFF1B2938)
+        : colors.surface;
+
+    final userBubbleColor = colors.primary;
+
+    final primaryTextColor = colors.onSurface;
+    final userTextColor = colors.onPrimary;
+
+    final inputBackgroundColor = isDark
+        ? const Color(0xFF1B2938)
+        : colors.surface;
+
     return Scaffold(
+      backgroundColor: backgroundColor,
+
       appBar: AppBar(
+        backgroundColor: colors.surface,
+        foregroundColor: colors.onSurface,
+        elevation: 0,
+        surfaceTintColor: Colors.transparent,
         title: const Row(
           children: [
             Icon(Icons.smart_toy_outlined),
@@ -166,9 +187,11 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
               itemCount: _messages.length,
               itemBuilder: (context, index) {
                 final message = _messages[index];
+
                 final isUser = message['role'] == 'user';
 
-                final int? tabIndex = message['tab'] as int?;
+                final int? tabIndex =
+                    message['tab'] as int?;
 
                 return Align(
                   alignment: isUser
@@ -182,19 +205,36 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
                       color: isUser
-                          ? const Color(0xFF2E7D5B)
-                          : Colors.white,
+                          ? userBubbleColor
+                          : assistantBubbleColor,
                       borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: isUser
+                            ? Colors.transparent
+                            : colors.outlineVariant,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(
+                            alpha: isDark ? 0.12 : 0.04,
+                          ),
+                          blurRadius: 6,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
                     ),
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                      crossAxisAlignment:
+                          CrossAxisAlignment.start,
                       children: [
                         Text(
                           message['text'] as String,
                           style: TextStyle(
                             color: isUser
-                                ? Colors.white
-                                : Colors.black87,
+                                ? userTextColor
+                                : primaryTextColor,
+                            fontSize: 14,
+                            height: 1.5,
                           ),
                         ),
 
@@ -215,9 +255,16 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
                                 'Apri ${_getTabName(tabIndex)}',
                               ),
                               style: ElevatedButton.styleFrom(
-                                backgroundColor:
-                                    const Color(0xFF2E7D5B),
-                                foregroundColor: Colors.white,
+                                backgroundColor: colors.primary,
+                                foregroundColor: colors.onPrimary,
+                                elevation: 0,
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 12,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius:
+                                      BorderRadius.circular(12),
+                                ),
                               ),
                             ),
                           ),
@@ -230,18 +277,57 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
             ),
           ),
 
+          // BARRA DI SCRITTURA
           Container(
-            padding: const EdgeInsets.all(12),
-            color: Colors.white,
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 16),
+            decoration: BoxDecoration(
+              color: colors.surface,
+              border: Border(
+                top: BorderSide(
+                  color: colors.outlineVariant,
+                ),
+              ),
+            ),
             child: Row(
               children: [
                 Expanded(
                   child: TextField(
                     controller: _messageController,
+                    style: TextStyle(
+                      color: colors.onSurface,
+                      fontSize: 14,
+                    ),
+                    cursorColor: colors.primary,
                     decoration: InputDecoration(
                       hintText: 'Scrivi un messaggio...',
+                      hintStyle: TextStyle(
+                        color: colors.onSurfaceVariant,
+                      ),
+                      filled: true,
+                      fillColor: inputBackgroundColor,
+                      contentPadding:
+                          const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 14,
+                      ),
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(24),
+                        borderSide: BorderSide(
+                          color: colors.outlineVariant,
+                        ),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(24),
+                        borderSide: BorderSide(
+                          color: colors.outlineVariant,
+                        ),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(24),
+                        borderSide: BorderSide(
+                          color: colors.primary,
+                          width: 1.5,
+                        ),
                       ),
                     ),
                     onSubmitted: (_) => _sendMessage(),
@@ -250,11 +336,16 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
 
                 const SizedBox(width: 8),
 
-                IconButton(
-                  onPressed: _sendMessage,
-                  icon: const Icon(
-                    Icons.send,
-                    color: Color(0xFF2E7D5B),
+                Material(
+                  color: colors.primary,
+                  shape: const CircleBorder(),
+                  child: IconButton(
+                    onPressed: _sendMessage,
+                    icon: Icon(
+                      Icons.send,
+                      color: colors.onPrimary,
+                    ),
+                    tooltip: 'Invia messaggio',
                   ),
                 ),
               ],

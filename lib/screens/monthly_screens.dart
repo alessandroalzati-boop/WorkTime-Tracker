@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../models/work_day.dart';
 import '../services/database_services.dart';
 import '../services/comments_service.dart';
+import '../services/holiday_service.dart';
 import '../widgets/app_widgets.dart';
 import '../widgets/summary_card.dart';
 
@@ -20,6 +21,7 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
   DateTime _selectedMonth = DateTime.now();
 
   List<WorkDay> _allDays = [];
+  List<AppHoliday> _monthHolidays = [];
   Map<String, String> _comments = {};
 
   Timer? _refreshTimer;
@@ -67,11 +69,16 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
       final days = await DatabaseService.instance.getAllWorkDays();
       final comments = await CommentsService.instance.getAllComments();
 
+      final holidays = await HolidayService.getHolidaysForYear(
+        _selectedMonth.year,
+      );
+
       if (!mounted) return;
 
       setState(() {
         _allDays = days;
         _comments = comments;
+        _monthHolidays = holidays;
         _error = null;
         _isLoading = false;
       });
@@ -85,157 +92,6 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
     }
   }
 
-  void _showMessage(String message, {bool error = false}) {
-    if (!mounted) return;
-
-    final colors = Theme.of(context).colorScheme;
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: error ? colors.error : colors.primary,
-      ),
-    );
-  }
-
-  void _changeMonth(int difference) {
-    setState(() {
-      _selectedMonth = DateTime(
-        _selectedMonth.year,
-        _selectedMonth.month + difference,
-      );
-
-      _expandedWeeks.clear();
-    });
-  }
-
-  List<WorkDay> get _monthDays {
-    final Map<String, WorkDay> aggregated = {};
-
-    for (final day in _allDays) {
-      if (day.date.year != _selectedMonth.year ||
-          day.date.month != _selectedMonth.month) {
-        continue;
-      }
-
-      final key =
-          '${day.date.year}-${day.date.month}-${day.date.day}';
-
-      final existing = aggregated[key];
-
-      if (existing == null || day.isHoliday) {
-        aggregated[key] = day;
-      }
-    }
-
-    return aggregated.values.toList()
-      ..sort((a, b) => a.date.compareTo(b.date));
-  }
-
-  int get _totalMinutes => _monthDays
-      .where((day) => !day.isHoliday)
-      .fold(0, (total, day) => total + day.workedMinutes);
-
-  int get _totalOvertimeMinutes => _monthDays
-      .where((day) => !day.isHoliday)
-      .fold(0, (total, day) => total + day.overtimeMinutes);
-
-  int get _totalDays =>
-      _monthDays.where((day) => !day.isHoliday).length;
-
-  int get _holidayDays =>
-      _monthDays.where((day) => day.isHoliday).length;
-
-  int get _averageMinutes {
-    if (_totalDays == 0) return 0;
-
-    return (_totalMinutes / _totalDays).round();
-  }
-
-  DateTime _mondayOfWeek(DateTime date) {
-    return DateTime(
-      date.year,
-      date.month,
-      date.day - (date.weekday - 1),
-    );
-  }
-
-  List<DateTime> get _weekMondays {
-    final firstDay = DateTime(
-      _selectedMonth.year,
-      _selectedMonth.month,
-      1,
-    );
-
-    final lastDay = DateTime(
-      _selectedMonth.year,
-      _selectedMonth.month + 1,
-      0,
-    );
-
-    DateTime currentMonday = _mondayOfWeek(firstDay);
-
-    final List<DateTime> mondays = [];
-
-    while (!currentMonday.isAfter(lastDay)) {
-      mondays.add(currentMonday);
-
-      currentMonday = currentMonday.add(
-        const Duration(days: 7),
-      );
-    }
-
-    return mondays;
-  }
-
-  List<_DayWithShift> _daysForWeek(DateTime monday) {
-    final firstDayOfMonth = DateTime(
-      _selectedMonth.year,
-      _selectedMonth.month,
-      1,
-    );
-
-    final lastDayOfMonth = DateTime(
-      _selectedMonth.year,
-      _selectedMonth.month + 1,
-      0,
-    );
-
-    final List<_DayWithShift> result = [];
-
-    for (int i = 0; i < 7; i++) {
-      final day = monday.add(Duration(days: i));
-
-      if (day.isBefore(firstDayOfMonth) ||
-          day.isAfter(lastDayOfMonth)) {
-        continue;
-      }
-
-      final existing = _monthDays.firstWhere(
-        (d) =>
-            d.date.year == day.year &&
-            d.date.month == day.month &&
-            d.date.day == day.day,
-        orElse: () => WorkDay(
-          date: day,
-          startTime: '--:--',
-          endTime: '--:--',
-          breakMinutes: 0,
-          workedMinutes: 0,
-        ),
-      );
-
-      result.add(
-        _DayWithShift(
-          date: day,
-          shift: existing,
-        ),
-      );
-    }
-
-    return result;
-  }
-
   String _formatDuration(int minutes) {
     final hours = minutes ~/ 60;
     final remainingMinutes = minutes % 60;
@@ -245,15 +101,7 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
   }
 
   String _formatDate(DateTime date) {
-    final weekDays = [
-      'Lun',
-      'Mar',
-      'Mer',
-      'Gio',
-      'Ven',
-      'Sab',
-      'Dom',
-    ];
+    final weekDays = ['Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom'];
 
     return '${weekDays[date.weekday - 1]} ${date.day}';
   }
@@ -281,10 +129,7 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
     });
   }
 
-  TimeOfDay _parseTime(
-    String value, {
-    TimeOfDay? fallback,
-  }) {
+  TimeOfDay _parseTime(String value, {TimeOfDay? fallback}) {
     final parts = value.split(':');
 
     if (parts.length != 2) {
@@ -303,15 +148,180 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
       return fallback ?? const TimeOfDay(hour: 9, minute: 0);
     }
 
-    return TimeOfDay(
-      hour: hour,
-      minute: minute,
-    );
+    return TimeOfDay(hour: hour, minute: minute);
   }
 
   String _timeToString(TimeOfDay time) {
     return '${time.hour.toString().padLeft(2, '0')}:'
         '${time.minute.toString().padLeft(2, '0')}';
+  }
+
+  /// Cerca la festività associata a una data.
+  AppHoliday? _holidayForDate(DateTime date) {
+    for (final holiday in _monthHolidays) {
+      if (holiday.date.year == date.year &&
+          holiday.date.month == date.month &&
+          holiday.date.day == date.day) {
+        return holiday;
+      }
+    }
+
+    return null;
+  }
+
+  /// Conta le festività del mese selezionato.
+  int get _holidayCount {
+    return _monthHolidays.where((holiday) {
+      return holiday.date.year == _selectedMonth.year &&
+          holiday.date.month == _selectedMonth.month;
+    }).length;
+  }
+
+  /// Restituisce tutti i lunedì delle settimane del mese.
+  List<DateTime> get _weekMondays {
+    final firstDay = DateTime(
+      _selectedMonth.year,
+      _selectedMonth.month,
+      1,
+    );
+
+    final lastDay = DateTime(
+      _selectedMonth.year,
+      _selectedMonth.month + 1,
+      0,
+    );
+
+    final firstMonday = firstDay.subtract(
+      Duration(days: firstDay.weekday - 1),
+    );
+
+    final mondays = <DateTime>[];
+
+    var current = firstMonday;
+
+    while (!current.isAfter(lastDay)) {
+      mondays.add(current);
+      current = current.add(const Duration(days: 7));
+    }
+
+    return mondays;
+  }
+
+  /// Recupera le giornate di una settimana.
+  List<_DayWithShift> _daysForWeek(DateTime monday) {
+    final days = <_DayWithShift>[];
+
+    for (int i = 0; i < 7; i++) {
+      final day = monday.add(Duration(days: i));
+
+      if (day.month != _selectedMonth.month ||
+          day.year != _selectedMonth.year) {
+        continue;
+      }
+
+      WorkDay? existing;
+
+      for (final workDay in _allDays) {
+        if (workDay.date.year == day.year &&
+            workDay.date.month == day.month &&
+            workDay.date.day == day.day) {
+          existing = workDay;
+          break;
+        }
+      }
+
+      final shift = existing ??
+          WorkDay(
+            date: day,
+            startTime: '',
+            endTime: '',
+            workedMinutes: 0,
+          );
+
+      days.add(
+        _DayWithShift(
+          date: day,
+          shift: shift,
+          holiday: _holidayForDate(day),
+        ),
+      );
+    }
+
+    return days;
+  }
+
+  /// Minuti lavorati nel mese.
+  int get _totalMinutes {
+    return _monthWorkDays.fold<int>(
+      0,
+      (total, day) => total + day.workedMinutes,
+    );
+  }
+
+  /// Giornate lavorate nel mese.
+  int get _totalDays {
+    return _monthWorkDays.length;
+  }
+
+  /// Straordinari totali nel mese.
+  int get _totalOvertimeMinutes {
+    return _monthWorkDays.fold<int>(
+      0,
+      (total, day) => total + day.overtimeMinutes,
+    );
+  }
+
+  /// Minuti medi lavorati al giorno.
+  int get _averageMinutes {
+    if (_totalDays == 0) return 0;
+
+    return (_totalMinutes / _totalDays).round();
+  }
+
+  /// Giornate di ferie nel mese.
+  int get _holidayDays {
+    return _monthRecords.where((day) => day.isHoliday).length;
+  }
+
+  /// Tutte le registrazioni del mese.
+  List<WorkDay> get _monthRecords {
+    return _allDays.where((day) {
+      return day.date.year == _selectedMonth.year &&
+          day.date.month == _selectedMonth.month;
+    }).toList();
+  }
+
+  /// Solo le giornate di lavoro del mese.
+  List<WorkDay> get _monthWorkDays {
+    return _monthRecords.where((day) {
+      return !day.isHoliday &&
+          (day.workedMinutes > 0 || day.isInProgress);
+    }).toList();
+  }
+
+  void _changeMonth(int difference) {
+    setState(() {
+      _selectedMonth = DateTime(
+        _selectedMonth.year,
+        _selectedMonth.month + difference,
+      );
+
+      _expandedWeeks.clear();
+      _isLoading = true;
+    });
+
+    _loadDays();
+  }
+
+  void _showMessage(String message, {bool error = false}) {
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: error ? Colors.red : null,
+      ),
+    );
   }
 
   Future<void> _editComment(WorkDay day) async {
@@ -330,10 +340,7 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
     if (!mounted || result == null) return;
 
     try {
-      await CommentsService.instance.saveComment(
-        day.id!,
-        result,
-      );
+      await CommentsService.instance.saveComment(day.id!, result);
 
       await _loadDays();
 
@@ -343,10 +350,7 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
     } catch (error) {
       if (!mounted) return;
 
-      _showMessage(
-        'Errore nel salvataggio del commento: $error',
-        error: true,
-      );
+      _showMessage('Errore nel salvataggio del commento: $error', error: true);
     }
   }
 
@@ -371,9 +375,7 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
             child: const Text('Annulla'),
           ),
           FilledButton(
-            style: FilledButton.styleFrom(
-              foregroundColor: Colors.red,
-            ),
+            style: FilledButton.styleFrom(foregroundColor: Colors.red),
             onPressed: () {
               Navigator.pop(dialogContext, true);
             },
@@ -396,10 +398,7 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
     } catch (error) {
       if (!mounted) return;
 
-      _showMessage(
-        'Errore durante l\'eliminazione: $error',
-        error: true,
-      );
+      _showMessage('Errore durante l\'eliminazione: $error', error: true);
     }
   }
 
@@ -422,9 +421,7 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
         context: context,
         builder: (dialogContext) => AlertDialog(
           title: Text(_dateToString(item.date)),
-          content: const Text(
-            'Cosa vuoi registrare per questa giornata?',
-          ),
+          content: const Text('Cosa vuoi registrare per questa giornata?'),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext),
@@ -456,9 +453,7 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
         context: context,
         builder: (dialogContext) => AlertDialog(
           title: Text(_dateToString(item.date)),
-          content: const Text(
-            'Questa giornata è registrata come ferie.',
-          ),
+          content: const Text('Questa giornata è registrata come ferie.'),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext),
@@ -490,9 +485,7 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
         context: context,
         builder: (dialogContext) => AlertDialog(
           title: Text(_dateToString(item.date)),
-          content: const Text(
-            'Questa giornata è registrata come lavoro.',
-          ),
+          content: const Text('Questa giornata è registrata come lavoro.'),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext),
@@ -538,9 +531,7 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
     if (action == 'work' || action == 'edit') {
       await _showWorkEditor(
         initialDate: item.date,
-        existing: (action == 'edit' || day.isHoliday)
-            ? day
-            : null,
+        existing: (action == 'edit' || day.isHoliday) ? day : null,
       );
     } else if (action == 'holiday') {
       await _saveHoliday(day);
@@ -557,8 +548,7 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
     required DateTime initialDate,
     WorkDay? existing,
   }) async {
-    final settings =
-        await DatabaseService.instance.getWorkSettings();
+    final settings = await DatabaseService.instance.getWorkSettings();
 
     if (!mounted) return;
 
@@ -576,26 +566,17 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
       existing?.date.day ?? initialDate.day,
     );
 
-    TimeOfDay entryTime =
-        existing == null || existing.isHoliday
-            ? defaultEntry
-            : _parseTime(
-                existing.startTime,
-                fallback: defaultEntry,
-              );
+    TimeOfDay entryTime = existing == null || existing.isHoliday
+        ? defaultEntry
+        : _parseTime(existing.startTime, fallback: defaultEntry);
 
-    TimeOfDay exitTime =
-        existing == null || existing.isHoliday
-            ? defaultExit
-            : _parseTime(
-                existing.endTime,
-                fallback: defaultExit,
-              );
+    TimeOfDay exitTime = existing == null || existing.isHoliday
+        ? defaultExit
+        : _parseTime(existing.endTime, fallback: defaultExit);
 
-    int breakMinutes =
-        existing == null || existing.isHoliday
-            ? settings['breakMinutes'] as int? ?? 60
-            : existing.breakMinutes;
+    int breakMinutes = existing == null || existing.isHoliday
+        ? settings['breakMinutes'] as int? ?? 60
+        : existing.breakMinutes;
 
     final breakController = TextEditingController(
       text: breakMinutes.toString(),
@@ -634,9 +615,8 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
                 helpText: 'Ora di entrata',
                 builder: (context, child) {
                   return MediaQuery(
-                    data: MediaQuery.of(context).copyWith(
-                      alwaysUse24HourFormat: true,
-                    ),
+                    data: MediaQuery.of(context)
+                        .copyWith(alwaysUse24HourFormat: true),
                     child: child!,
                   );
                 },
@@ -656,9 +636,8 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
                 helpText: 'Ora di uscita',
                 builder: (context, child) {
                   return MediaQuery(
-                    data: MediaQuery.of(context).copyWith(
-                      alwaysUse24HourFormat: true,
-                    ),
+                    data: MediaQuery.of(context)
+                        .copyWith(alwaysUse24HourFormat: true),
                     child: child!,
                   );
                 },
@@ -684,9 +663,7 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
                   children: [
                     const Text(
                       'Data',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                      ),
+                      style: TextStyle(fontWeight: FontWeight.bold),
                     ),
                     const SizedBox(height: 6),
                     OutlinedButton.icon(
@@ -697,9 +674,7 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
                     const SizedBox(height: 16),
                     const Text(
                       'Entrata',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                      ),
+                      style: TextStyle(fontWeight: FontWeight.bold),
                     ),
                     const SizedBox(height: 6),
                     OutlinedButton.icon(
@@ -710,9 +685,7 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
                     const SizedBox(height: 12),
                     const Text(
                       'Uscita',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                      ),
+                      style: TextStyle(fontWeight: FontWeight.bold),
                     ),
                     const SizedBox(height: 6),
                     OutlinedButton.icon(
@@ -723,9 +696,7 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
                     const SizedBox(height: 16),
                     const Text(
                       'Pausa in minuti',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                      ),
+                      style: TextStyle(fontWeight: FontWeight.bold),
                     ),
                     const SizedBox(height: 6),
                     TextField(
@@ -772,8 +743,9 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
                 ),
                 FilledButton(
                   onPressed: () async {
-                    final parsedBreak =
-                        int.tryParse(breakController.text.trim());
+                    final parsedBreak = int.tryParse(
+                      breakController.text.trim(),
+                    );
 
                     if (parsedBreak == null || parsedBreak < 0) {
                       setDialogState(() {
@@ -806,8 +778,7 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
                           ),
                         );
                       } else if (existing.isHoliday) {
-                        await DatabaseService.instance
-                            .convertHolidayToWorkDay(
+                        await DatabaseService.instance.convertHolidayToWorkDay(
                           id: existing.id!,
                           startTime: start,
                           endTime: end,
@@ -828,9 +799,10 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
                       }
                     } catch (error) {
                       setDialogState(() {
-                        errorMessage = error
-                            .toString()
-                            .replaceFirst('Bad state: ', '');
+                        errorMessage = error.toString().replaceFirst(
+                          'Bad state: ',
+                          '',
+                        );
                       });
                     }
                   },
@@ -847,6 +819,9 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
 
     if (result == true) {
       await _loadDays();
+
+      if (!mounted) return;
+
       _showMessage('Giornata lavorativa salvata!');
     }
   }
@@ -856,9 +831,7 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
       if (day.id == null) {
         await DatabaseService.instance.insertHolidayDay(day.date);
       } else {
-        await DatabaseService.instance.convertWorkDayToHoliday(
-          day.id!,
-        );
+        await DatabaseService.instance.convertWorkDayToHoliday(day.id!);
       }
 
       await _loadDays();
@@ -937,8 +910,7 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
     if (confirm != true || !mounted) return;
 
     try {
-      final inserted =
-          await DatabaseService.instance.insertHolidayRange(
+      final inserted = await DatabaseService.instance.insertHolidayRange(
         startDate: pickedStartDate,
         endDate: pickedEndDate,
       );
@@ -947,9 +919,7 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
 
       if (!mounted) return;
 
-      _showMessage(
-        'Registrate $inserted giornate di ferie!',
-      );
+      _showMessage('Registrate $inserted giornate di ferie!');
     } catch (error) {
       if (!mounted) return;
 
@@ -976,9 +946,7 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
 
     if (_isLoading) {
       return Center(
-        child: CircularProgressIndicator(
-          color: colors.primary,
-        ),
+        child: CircularProgressIndicator(color: colors.primary),
       );
     }
 
@@ -1038,9 +1006,7 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
               decoration: BoxDecoration(
                 color: colors.surface,
                 borderRadius: BorderRadius.circular(18),
-                border: Border.all(
-                  color: colors.outlineVariant,
-                ),
+                border: Border.all(color: colors.outlineVariant),
               ),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1125,11 +1091,18 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
               icon: Icons.beach_access,
             ),
 
+            const SizedBox(height: 12),
+
+            SummaryCard(
+              title: 'Festività',
+              value: '$_holidayCount',
+              subtitle: 'Festività nel mese',
+              icon: Icons.celebration,
+            ),
+
             const SizedBox(height: 28),
 
-            SectionTitle(
-              title: 'Andamento settimanale',
-            ),
+            SectionTitle(title: 'Andamento settimanale'),
 
             const SizedBox(height: 15),
 
@@ -1160,11 +1133,13 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
                   .where((item) => item.shift.isHoliday)
                   .length;
 
-              final progress =
-                  (minutes / 2400).clamp(0.0, 1.0);
+              final festivityCount = weekDays
+                  .where((item) => item.holiday != null)
+                  .length;
 
-              final key =
-                  monday.millisecondsSinceEpoch ~/ 1000;
+              final progress = (minutes / 2400).clamp(0.0, 1.0);
+
+              final key = monday.millisecondsSinceEpoch ~/ 1000;
 
               final isExpanded = _expandedWeeks.contains(key);
 
@@ -1180,19 +1155,15 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
                 0,
               );
 
-              final startDay =
-                  monday.isBefore(firstDayOfMonth)
-                      ? 1
-                      : monday.day;
+              final startDay = monday.isBefore(firstDayOfMonth)
+                  ? 1
+                  : monday.day;
 
-              final sunday = monday.add(
-                const Duration(days: 6),
-              );
+              final sunday = monday.add(const Duration(days: 6));
 
-              final endDay =
-                  sunday.isAfter(lastDayOfMonth)
-                      ? lastDayOfMonth.day
-                      : sunday.day;
+              final endDay = sunday.isAfter(lastDayOfMonth)
+                  ? lastDayOfMonth.day
+                  : sunday.day;
 
               final range = '$startDay-$endDay';
 
@@ -1252,8 +1223,7 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
                             if (overtimeMinutes > 0) ...[
                               const SizedBox(height: 5),
                               Padding(
-                                padding:
-                                    const EdgeInsets.only(left: 30),
+                                padding: const EdgeInsets.only(left: 30),
                                 child: Text(
                                   'Straordinari: '
                                   '${_formatDuration(overtimeMinutes)}',
@@ -1269,8 +1239,7 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
                             if (holidayCount > 0) ...[
                               const SizedBox(height: 5),
                               Padding(
-                                padding:
-                                    const EdgeInsets.only(left: 30),
+                                padding: const EdgeInsets.only(left: 30),
                                 child: Text(
                                   'Ferie: $holidayCount',
                                   style: TextStyle(
@@ -1282,11 +1251,25 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
                               ),
                             ],
 
+                            if (festivityCount > 0) ...[
+                              const SizedBox(height: 5),
+                              Padding(
+                                padding: const EdgeInsets.only(left: 30),
+                                child: Text(
+                                  'Festività: $festivityCount',
+                                  style: const TextStyle(
+                                    color: Colors.orange,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                            ],
+
                             const SizedBox(height: 9),
 
                             ClipRRect(
-                              borderRadius:
-                                  BorderRadius.circular(20),
+                              borderRadius: BorderRadius.circular(20),
                               child: LinearProgressIndicator(
                                 value: progress,
                                 minHeight: 10,
@@ -1309,8 +1292,7 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
                         padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
                           color: weekCardColor,
-                          borderRadius:
-                              BorderRadius.circular(14),
+                          borderRadius: BorderRadius.circular(14),
                           border: Border.all(
                             color: colors.outlineVariant,
                           ),
@@ -1334,11 +1316,9 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
 
                             return InkWell(
                               onTap: () => _manageDay(item),
-                              borderRadius:
-                                  BorderRadius.circular(10),
+                              borderRadius: BorderRadius.circular(10),
                               child: Padding(
-                                padding:
-                                    const EdgeInsets.symmetric(
+                                padding: const EdgeInsets.symmetric(
                                   vertical: 10,
                                   horizontal: 4,
                                 ),
@@ -1352,15 +1332,36 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
                                         _formatDate(day),
                                         style: TextStyle(
                                           color: colors.onSurface,
-                                          fontWeight:
-                                              FontWeight.w600,
+                                          fontWeight: FontWeight.w600,
                                         ),
                                       ),
                                     ),
 
                                     Expanded(
-                                      child: isHoliday
-                                          ? Text(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          if (item.holiday != null)
+                                            Padding(
+                                              padding:
+                                                  const EdgeInsets.only(
+                                                bottom: 4,
+                                              ),
+                                              child: Text(
+                                                item.holiday!.name
+                                                    .toUpperCase(),
+                                                style: const TextStyle(
+                                                  color: Colors.orange,
+                                                  fontSize: 11,
+                                                  fontWeight:
+                                                      FontWeight.bold,
+                                                ),
+                                              ),
+                                            ),
+
+                                          if (isHoliday)
+                                            Text(
                                               'FERIE',
                                               style: TextStyle(
                                                 color: colors.tertiary,
@@ -1369,44 +1370,49 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
                                                     FontWeight.bold,
                                               ),
                                             )
-                                          : hasWork
-                                              ? Column(
-                                                  crossAxisAlignment:
-                                                      CrossAxisAlignment.start,
-                                                  children: [
-                                                    Text(
-                                                      '${shift.startTime} - '
-                                                      '${shift.endTime}',
-                                                      style: TextStyle(
-                                                        color: colors.onSurface,
-                                                        fontSize: 13,
-                                                      ),
-                                                    ),
-                                                    if (comment != null &&
-                                                        comment.isNotEmpty) ...[
-                                                      const SizedBox(height: 3),
-                                                      Text(
-                                                        comment,
-                                                        maxLines: 2,
-                                                        overflow:
-                                                            TextOverflow.ellipsis,
-                                                        style: TextStyle(
-                                                          color: colors.onSurfaceVariant,
-                                                          fontSize: 11,
-                                                          fontStyle:
-                                                              FontStyle.italic,
-                                                        ),
-                                                      ),
-                                                    ],
-                                                  ],
-                                                )
-                                              : Text(
-                                                  'Aggiungi giornata',
+                                          else if (hasWork)
+                                            Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  '${shift.startTime} - '
+                                                  '${shift.endTime}',
                                                   style: TextStyle(
-                                                    color: colors.onSurfaceVariant,
-                                                    fontSize: 12,
+                                                    color: colors.onSurface,
+                                                    fontSize: 13,
                                                   ),
                                                 ),
+                                                if (comment != null &&
+                                                    comment.isNotEmpty) ...[
+                                                  const SizedBox(height: 3),
+                                                  Text(
+                                                    comment,
+                                                    maxLines: 2,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: TextStyle(
+                                                      color: colors
+                                                          .onSurfaceVariant,
+                                                      fontSize: 11,
+                                                      fontStyle:
+                                                          FontStyle.italic,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ],
+                                            )
+                                          else
+                                            Text(
+                                              'Aggiungi giornata',
+                                              style: TextStyle(
+                                                color:
+                                                    colors.onSurfaceVariant,
+                                                fontSize: 12,
+                                              ),
+                                            ),
+                                        ],
+                                      ),
                                     ),
 
                                     Column(
@@ -1420,14 +1426,19 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
                                             ),
                                             style: TextStyle(
                                               color: colors.primary,
-                                              fontWeight:
-                                                  FontWeight.bold,
+                                              fontWeight: FontWeight.bold,
                                             ),
                                           )
                                         else if (isHoliday)
                                           Icon(
                                             Icons.beach_access,
                                             color: colors.tertiary,
+                                            size: 19,
+                                          )
+                                        else if (item.holiday != null)
+                                          const Icon(
+                                            Icons.celebration,
+                                            color: Colors.orange,
                                             size: 19,
                                           )
                                         else
@@ -1445,8 +1456,7 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
                                             style: const TextStyle(
                                               color: Colors.deepOrange,
                                               fontSize: 11,
-                                              fontWeight:
-                                                  FontWeight.bold,
+                                              fontWeight: FontWeight.bold,
                                             ),
                                           ),
                                       ],
@@ -1461,8 +1471,7 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
                       crossFadeState: isExpanded
                           ? CrossFadeState.showSecond
                           : CrossFadeState.showFirst,
-                      duration:
-                          const Duration(milliseconds: 250),
+                      duration: const Duration(milliseconds: 250),
                     ),
                   ],
                 ),
@@ -1490,7 +1499,8 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
                       'Tocca un giorno per aggiungere o modificare '
                       'il lavoro, registrare le ferie, aggiungere '
                       'un commento oppure eliminare una registrazione. '
-                      'Gli straordinari sono indicati in arancione.',
+                      'Gli straordinari sono indicati in arancione. '
+                      'Le festività sono indicate in arancione.',
                       style: TextStyle(
                         color: colors.onSecondaryContainer,
                         fontSize: 13,
@@ -1510,10 +1520,12 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
 class _DayWithShift {
   final DateTime date;
   final WorkDay shift;
+  final AppHoliday? holiday;
 
   const _DayWithShift({
     required this.date,
     required this.shift,
+    this.holiday,
   });
 }
 
